@@ -75,14 +75,31 @@ class PPM {
             return image;
         }
 
+        static void save(const Image& image, const std::string& filename)
+        {
+            std::ofstream file (filename, std::ios::binary);
+            if (!file)
+                throw std::runtime_error("PPM: cannot open " + filename);
+
+            // Header : magic number, width, height, max value
+            file << "P6\n" << image.getWidth() << " " << image.getHeight() << "\n255\n";
+
+            // Data : 3 raw bytes per pixel, row by row
+            for (int y = 0; y < image.getHeight(); y++) {
+                for (int x = 0; x < image.getWidth(); x++) {
+                    const Pixel& p = image.at(x, y);
+                    unsigned char rgb[3] = { p.r, p.g, p.b };
+                    file.write(reinterpret_cast<const char*>(rgb), 3);
+                }
+            }
+
+            if (!file)
+                throw std::runtime_error("PPM: error while writing " + filename);
+        }
+
         static std::vector<GrayPixel> grayscale(const Image& image)
         {
-            /**
-             * Y=0.299R+0.587G+0.114B
-             * 
-             * This paper explain us why using different weight for the color not just the average 
-             * https://cal-cs180.github.io/fa26/discussions/cs180_disc2_solutions.pdf
-             */
+            //Y=0.299R+0.587G+0.114B
             std::vector<GrayPixel> grayPixels;
             for(int y = 0; y < image.getHeight(); y++){
                 for(int x = 0; x < image.getWidth(); x++){
