@@ -3,7 +3,12 @@
  */
 #pragma once
 
-#include "include.h"
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include "image.h"
+#include "type.h"
 
 class PPM {
     private:
@@ -26,7 +31,7 @@ class PPM {
         }
 
     public:
-        static Image load(const std::string& filename)
+        static RGBImage load(const std::string& filename)
         {
             std::ifstream file (filename, std::ios::binary);
             if (!file)
@@ -44,7 +49,7 @@ class PPM {
             if (width <= 0 || height <= 0 || maxValue <= 0 || maxValue > 255)
                 throw std::runtime_error("PPM: invalid header");
 
-            Image image(width, height);
+            RGBImage image(width, height);
 
             if (magic == "P3") {
                 // Text version : every value is written as a decimal number
@@ -75,7 +80,7 @@ class PPM {
             return image;
         }
 
-        static void save(const Image& image, const std::string& filename)
+        static void save(const RGBImage& image, const std::string& filename)
         {
             std::ofstream file (filename, std::ios::binary);
             if (!file)
@@ -97,18 +102,16 @@ class PPM {
                 throw std::runtime_error("PPM: error while writing " + filename);
         }
 
-        static std::vector<GrayPixel> grayscale(const Image& image)
+        static GrayImage grayscale(const RGBImage& image)
         {
             //Y=0.299R+0.587G+0.114B
-            std::vector<GrayPixel> grayPixels;
+            GrayImage gray(image.getWidth(), image.getHeight());
             for(int y = 0; y < image.getHeight(); y++){
                 for(int x = 0; x < image.getWidth(); x++){
                     const Pixel& p = image.at(x, y);
-                    GrayPixel gray;
-                    gray.value = static_cast<uint8_t>(p.r*0.299 + p.g*0.587 + p.b*0.114 + 0.5);
-                    grayPixels.push_back(gray);
+                    gray.at(x, y).value = static_cast<uint8_t>(p.r*0.299 + p.g*0.587 + p.b*0.114 + 0.5);
                 }
             }
-            return grayPixels;
+            return gray;
         }
 };

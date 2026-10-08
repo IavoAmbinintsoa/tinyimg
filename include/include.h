@@ -11,4 +11,6 @@
 #include <cstdint>
 #include "type.h"
 #include "image.h"
+#include "kernel.h"
+#include "convolution.h"
 #include "ppm.h"
