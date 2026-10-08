@@ -1,7 +1,6 @@
 #pragma once
 
-#include <vector>
-#include "type.h"
+#include "include.h"
 
 class Image {
     private:
@@ -14,6 +13,8 @@ class Image {
 
         int getWidth() const;
         int getHeight() const;
+
+        std::vector<Pixel> neighborhood(int x,int y,int size) const;
 
         Pixel& at(int x, int y);
         const Pixel& at(int x, int y) const;
