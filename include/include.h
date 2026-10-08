@@ -1,0 +1,14 @@
+/**
+ * Contain all our include
+ */
+#pragma once
+
+#include <iostream>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <cstdint>
+#include "type.h"
+#include "image.h"
+#include "ppm.h"
