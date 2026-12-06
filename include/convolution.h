@@ -12,6 +12,8 @@
 #include "image.h"
 #include "kernel.h"
 
+//Gray Image ──► convolve(image, kernel) ──► Float Image
+
 inline FloatImage convolve(const GrayImage& image, const Kernel& kernel)
 {
     FloatImage result(image.getWidth(), image.getHeight());   // filled with 0

@@ -13,4 +13,5 @@
 #include "image.h"
 #include "kernel.h"
 #include "convolution.h"
+#include "sobel.h"
 #include "ppm.h"
