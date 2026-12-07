@@ -15,3 +15,4 @@
 #include "convolution.h"
 #include "sobel.h"
 #include "ppm.h"
+#include "gaussian.h"
