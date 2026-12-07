@@ -15,3 +15,8 @@
 #include "convolution.h"
 #include "sobel.h"
 #include "ppm.h"
+#include "gaussian.h"
+#include "tropical.h"
+#include "edges.h"
+#include "metrics.h"
+#include "synthetic.h"
