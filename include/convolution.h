@@ -12,9 +12,14 @@
 #include "image.h"
 #include "kernel.h"
 
-//Gray Image ──► convolve(image, kernel) ──► Float Image
+// Read a pixel as a number (works for a gray image and for a float image)
+inline double valueOf(const GrayPixel& p) { return p.value; }
+inline double valueOf(double v) { return v; }
 
-inline FloatImage convolve(const GrayImage& image, const Kernel& kernel)
+//Gray Image (or Float Image) ──► convolve(image, kernel) ──► Float Image
+
+template <typename T>
+inline FloatImage convolve(const Image<T>& image, const Kernel& kernel)
 {
     FloatImage result(image.getWidth(), image.getHeight());   // filled with 0
 
@@ -24,11 +29,11 @@ inline FloatImage convolve(const GrayImage& image, const Kernel& kernel)
 
     for (int y = radius; y < image.getHeight() - radius; y++) {
         for (int x = radius; x < image.getWidth() - radius; x++) {
-            std::vector<GrayPixel> n = image.neighborhood(x, y, size);
+            std::vector<T> n = image.neighborhood(x, y, size);
 
             double sum = 0.0;
             for (std::size_t i = 0; i < n.size(); i++) {
-                sum += n[i].value * k[i];
+                sum += valueOf(n[i]) * k[i];
             }
             result.at(x, y) = sum;
         }
