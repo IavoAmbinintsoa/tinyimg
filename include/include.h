@@ -17,3 +17,4 @@
 #include "ppm.h"
 #include "gaussian.h"
 #include "tropical.h"
+#include "edges.h"
