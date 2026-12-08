@@ -7,9 +7,9 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
-#include "image.h"
-#include "kernel.h"
-#include "convolution.h"
+#include "../utils/image.h"
+#include "../utils/kernel.h"
+#include "../utils/convolution.h"
 
 class Sobel {
 public:

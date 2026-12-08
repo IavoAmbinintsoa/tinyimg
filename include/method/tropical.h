@@ -18,7 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
-#include "image.h"
+#include "../utils/image.h"
 
 using TropicalWeights = std::array<double, 4>;
 

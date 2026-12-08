@@ -14,8 +14,8 @@
 #include <cmath>
 #include "image.h"
 #include "gaussian.h"
-#include "sobel.h"
-#include "tropical.h"
+#include "../method/sobel.h"
+#include "../method/tropical.h"
 
 struct EdgeParams {
     bool tropical;          // false = Sobel, true = tropical gradient
