@@ -1,0 +1,21 @@
+=== Partie 1 : verifications mathematiques ===
+(a) affine g=(3,-2) : TG plat 3x3 = 10.0000 (theorie 2*1*5 = 10)
+                    TG plat 7x7 = 30.0000 (theorie 2*3*5 = 30)
+                    Sobel/8     = 3.6056 (theorie sqrt(13) = 3.6056)
+(b) bruit pur : E[TG plat]/sigma = 2.963 (theorie 2.970), E[Sobel]/sigma = 0.542 (theorie 0.543)
+    saut h=50 : TG plat = 50.0, Sobel/8 = 25.0
+    contraste/bruit : TG plat = 0.337 h/sigma (theorie 0.34), Sobel = 0.922 h/sigma (theorie 0.92)
+(c) max|TG(I)-TG(J)| = 9.793 <= osc(I-J) = 9.990 <= 2||I-J||inf = 9.992
+
+=== Partie 2 : tau = 4.3 px (tout regle sur l'entrainement) ===
+Operateur              sigma  seuil u (u1,u2,u3)                      P      R  F_tau  dF vs Sobel [IC 95%]
+Sobel                    2.0   0.06 -                             0.983  0.926  0.948
+Tropical plat 3x3        2.8   0.04 (0.0, -inf, -inf)             0.997  0.956  0.974  +0.026 [+0.016 ; +0.040]   bruit<14: +0.023 [+0.013 ; +0.035]  bruit>=14: +0.030 [+0.012 ; +0.055]
+Tropical pondere 7x7     2.8   0.02 (-4.0, -1.5, -13.5)           0.992  0.972  0.982  +0.033 [+0.022 ; +0.047]   bruit<14: +0.030 [+0.019 ; +0.044]  bruit>=14: +0.036 [+0.016 ; +0.062]
+
+=== Partie 2 : tau = 2.0 px (tout regle sur l'entrainement) ===
+Operateur              sigma  seuil u (u1,u2,u3)                      P      R  F_tau  dF vs Sobel [IC 95%]
+Sobel                    2.0   0.06 -                             0.982  0.887  0.925
+Tropical plat 3x3        2.0   0.06 (0.0, -inf, -inf)             0.967  0.922  0.938  +0.013 [+0.003 ; +0.022]   bruit<14: +0.026 [+0.015 ; +0.039]  bruit>=14: -0.002 [-0.016 ; +0.012]
+Tropical pondere 7x7     2.0   0.02 (-5.5, -4.0, -15.0)           0.988  0.931  0.958  +0.032 [+0.021 ; +0.046]   bruit<14: +0.034 [+0.022 ; +0.050]  bruit>=14: +0.030 [+0.011 ; +0.055]
+

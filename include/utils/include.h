@@ -18,3 +18,5 @@
 #include "gaussian.h"
 #include "../method/tropical.h"
 #include "edges.h"
+#include "metrics.h"
+#include "synthetic.h"
