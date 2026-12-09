@@ -53,4 +53,76 @@ public:
         }
         return result;
     }
+
+    // ------------------------------------------------------------------
+    // Version "meme squelette que convolve()" : sert a comparer a Sobel a egalite.
+    // Meme parcours (neighborhood), meme fenetre (size x size), memes bords.
+    // Seul le semi-anneau change :  sum += v * k   devient   best = max(best, v + b)
+    // ------------------------------------------------------------------
+
+    // Poids b(dx,dy) dans l'ordre de neighborhood() : ligne par ligne, haut-gauche -> bas-droite
+    static std::vector<double> weights(const TropicalWeights& u, int size)
+    {
+        const int radius = size / 2;
+        std::vector<double> b;
+        for (int dy = -radius; dy <= radius; dy++)
+            for (int dx = -radius; dx <= radius; dx++)
+                b.push_back(u[std::abs(dx)] + u[std::abs(dy)]);
+        return b;
+    }
+
+    // Dilatation (max,+) : equivalent tropical de convolve(image, kernel)
+    static FloatImage dilate(const FloatImage& image, const TropicalWeights& u, int size = 3)
+    {
+        FloatImage result(image.getWidth(), image.getHeight());   // rempli de 0
+        const int radius = size / 2;
+        const std::vector<double> b = weights(u, size);
+
+        for (int y = radius; y < image.getHeight() - radius; y++) {
+            for (int x = radius; x < image.getWidth() - radius; x++) {
+                std::vector<double> n = image.neighborhood(x, y, size);
+
+                double best = -1e18;                         // neutre du max
+                for (std::size_t i = 0; i < n.size(); i++) {
+                    best = std::max(best, n[i] + b[i]);
+                }
+                result.at(x, y) = best;
+            }
+        }
+        return result;
+    }
+
+    // Erosion (min,+) : la dualite de la dilatation
+    static FloatImage erode(const FloatImage& image, const TropicalWeights& u, int size = 3)
+    {
+        FloatImage result(image.getWidth(), image.getHeight());
+        const int radius = size / 2;
+        const std::vector<double> b = weights(u, size);
+
+        for (int y = radius; y < image.getHeight() - radius; y++) {
+            for (int x = radius; x < image.getWidth() - radius; x++) {
+                std::vector<double> n = image.neighborhood(x, y, size);
+
+                double best = 1e18;                          // neutre du min
+                for (std::size_t i = 0; i < n.size(); i++) {
+                    best = std::min(best, n[i] - b[i]);
+                }
+                result.at(x, y) = best;
+            }
+        }
+        return result;
+    }
+
+    // Gradient = dilatation - erosion : 2 passes, comme Sobel (Gx puis Gy), puis une combinaison
+    static FloatImage gradientSameSkeleton(const FloatImage& image, const TropicalWeights& u, int size = 3)
+    {
+        const FloatImage dilation = dilate(image, u, size);
+        const FloatImage erosion = erode(image, u, size);
+
+        FloatImage result(image.getWidth(), image.getHeight());
+        for (int y = 0; y < image.getHeight(); ++y)
+            for (int x = 0; x < image.getWidth(); ++x)
+                result.at(x, y) = dilation.at(x, y) - erosion.at(x, y);
+        return result;
+    }
 };
