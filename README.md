@@ -31,3 +31,15 @@ Pour utiliser l'operateur tropical :
 ```bash
 ./tinyimg data/input.ppm data/output.ppm tropical
 ```
+
+## Hypothese H1 (precision)
+
+Compare la precision `F_tau` du gradient tropical et de Sobel sur 100 images de test synthetiques.
+Les parametres sont regles sur 40 autres images.
+
+```bash
+g++ -std=c++17 -O2 h1.cpp -o h1
+./h1          # environ 9 minutes, resultats dans results/h1
+```
+
+Rapport : [docs/H1_rapport.md](docs/H1_rapport.md)
