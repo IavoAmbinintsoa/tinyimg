@@ -273,7 +273,7 @@ Ablation : jeu « opérateur seul » (les 3 cartes de gradient) vs jeu complet.
 | Principal | Sobel3, Tropical7 plat | 3 | 200 | 200 | **fait** (run de référence 2026-12-10) |
 | Courbe | Sobel3, Tropical7 plat | 3 | 1–200 | 50 | **fait** (incluse dans le run de référence) |
 | Convergence | Sobel3, Tropical7 plat | 3 | 200 | 200 | **fait** (incluse dans le run de référence) |
-| Factoriel | + Tropical3, Sobel7 | 3 | 200 | 200 | à exécuter ; contrôles câblés (`--sobel-support 7`, `--tropical-variant flat3`) |
+| Factoriel | + Tropical3, Sobel7 | 3 | 200 | 200 | **en cours** (lancé le 2026-12-10 ; contrôles `--sobel-support 7`, `--tropical-variant flat3`) |
 | Ablations | pondéré, NMS (7×7, aucun), features, seuil | 3 | 200 | 200 | câblées ; non exécutées (seul NMS 3×3 est dans le run de référence) |
 | NYU | Sobel3, Tropical7 plat | 1–3 | 200 | 50–200 | **fait** (50 images, 1 graine, 2 vérités) |
 
@@ -647,8 +647,10 @@ sans avoir exécuté les contrôles 2×2 et régénéré chaque chiffre depuis l
 ## 14. Décisions à valider
 
 État au 2026-12-10. Les décisions 1–4, 6 et 7 ont été appliquées au run de référence ;
-les chiffres du §4 en dépendent. Les décisions 5 et 8–10 restent ouvertes et
-conditionnent les runs 2×2, les ablations et la rédaction.
+les chiffres du §4 en dépendent. Les décisions 5, 8 et 9 ont été validées le
+2026-12-10 : contrôles à support égal sur 3 graines et 200 images de test, cible
+IPOL/JMIV (article complet), rédaction en français d'abord. La décision 10 (auteurs
+et affiliations) reste à fournir avant la rédaction.
 
 1. **Opérateur tropical primaire** — *appliqué au run de référence* : plat 7×7 sans
    paramètre (`--tropical-variant flat7`). Le pondéré 7×7 reste une ablation
@@ -665,15 +667,16 @@ conditionnent les runs 2×2, les ablations et la rédaction.
    3 votes (nombre d'annotations variable), évaluation par annotation. Si vous voulez
    un entraînement sur une seule annotation (plus proche de l'évaluation), c'est un
    changement de protocole à valider.
-5. **Contrôles de support** — *proposé* : le résultat principal est le contraste
-   pratique Sobel 3×3 vs tropical plat 7×7 ; les contrastes à support égal (Sobel 7×7,
-   tropical plat 3×3) sont les résultats scientifiques secondaires. Faut-il les
-   exécuter avec les mêmes 3 graines et 200 images de test, ou seulement une graine ?
+5. **Contrôles de support** — *validé le 2026-12-10* : le contraste pratique
+   Sobel 3×3 vs tropical plat 7×7 reste le résultat de référence ; les contrastes à
+   support égal (Sobel 7×7 vs tropical 7×7, Sobel 3×3 vs tropical 3×3) sont les
+   résultats scientifiques principaux et sont exécutés avec 3 graines et 200 images
+   de test, comme le run de référence.
 6. **NMS** — *fixé* : Sobel 3×3 pour les deux opérateurs ; ablations NMS 7×7 et
    aucun NMS. La direction tropicale n'est pas implémentée.
 7. **Graines** — *proposé* : 3 graines (12 345, 777, 2024) pour le run de référence,
    5 pour la version papier si le budget le permet.
-8. **Cible de publication** : IPOL/JMIV (article complet) ou ICIP/GRETSI (format
-   court) ? La réponse conditionne le périmètre des ablations et des annexes.
-9. **Langue** : anglais d'abord, version française ensuite ?
-10. **Auteurs et affiliations** à figer avant la rédaction.
+8. **Cible de publication** — *validé le 2026-12-10* : IPOL/JMIV, article complet.
+   Le périmètre inclut les ablations, les annexes et l'artefact reproductible.
+9. **Langue** — *validé le 2026-12-10* : français d'abord, version anglaise ensuite.
+10. **Auteurs et affiliations** — à fournir avant la rédaction.
