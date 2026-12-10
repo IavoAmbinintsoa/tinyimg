@@ -175,7 +175,7 @@ de test ; tropical plat 7×7, NMS 3×3, marge 18 px.
   La métrique consensus secondaire donne au contraire +0,0044 : le signe du
   petit effet dépend de la métrique.
 * **Robustesse.** Sur 3 graines et 100 images de test, Sobel = 0,4401 ± 0,0046,
-  tropical = 0,4394 ± 0,0006 ; Δ par graine = −0,0032 / −0,0027 / +0,0039.
+  tropical = 0,4394 ± 0,0006 ; Δ par graine = −0,0033 / −0,0027 / +0,0039.
   Une graine inverse le signe : ce n'est pas une dominance robuste.
 * **Convergence.** Le critère pré-spécifié (95 % du maximum) sature : AUC, AP
   et F_τ@0,5 l'atteignent dès la première évaluation, le F1 pixel à l'époque 5
@@ -188,15 +188,69 @@ de test ; tropical plat 7×7, NMS 3×3, marge 18 px.
 * **Efficacité en données.** Pas d'avantage tropical à petite taille
   (Δ = −0,0075 pour ≤ 10 images) ; la courbe reste bruitée car calculée sur
   50 images de test.
-* **Coût.** Gradient seul au test : 0,0112 s/image (Sobel) contre
-  0,0152 s/image (tropical), soit 1,36×. Les totaux séquentiels par étape ne
-  sont pas attribuables à l'opérateur (cache/CPU).
+* **Coût (non concluant).** Gradient seul au test : 0,0112 s/image (Sobel)
+  contre 0,0152 s/image (tropical), soit 1,36× dans ce run. Mais les contrôles
+  mesurent le même Sobel 3×3 entre 0,0068 et 0,0112 s/image : la variabilité
+  inter-runs dépasse l'effet opérateur. Ce ratio n'est pas attribuable ; voir
+  le plan 2×2 ci-dessous.
 * **NYU (indicatif).** Discontinuités de profondeur : F = 0,4394 (Sobel)
   contre 0,4445 (tropical). Frontières de labels : 0,4445 contre 0,4509.
   Aucune vérité humaine : ces scores ne renversent pas le résultat BSDS.
 
-Le rapport complet, les tableaux et les courbes SVG sont générés à partir des CSV
-par `h3_report` et `h3_plot` :
+### Plan 2×2 support × non-linéarité
+
+Les deux contrôles (Sobel 7×7, tropical plat 3×3) ont été exécutés avec le même
+protocole et analysés par `h3_compare`. Les quatre cellules (graine 12345, 200
+images de test) :
+
+| Cellule | Seuil | F_BSDS global | F moyen/image |
+|---|---:|---:|---:|
+| Sobel 3×3 | 0,84 | 0,4640 | 0,4508 |
+| Tropical 3×3 | 0,85 | 0,4638 | 0,4495 |
+| Sobel 7×7 | 0,77 | 0,4598 | 0,4491 |
+| Tropical 7×7 | 0,72 | 0,4534 | 0,4462 |
+
+Contrastes appariés par image (Δ = gauche − droite, IC bootstrap 95 %,
+10 000 tirages) :
+
+| Contraste | ΔF | IC 95 % | d_z | Gains |
+|---|---|---:|---:|---:|
+| Support, Sobel (7×7 − 3×3) | −0,0017 | [−0,0048 ; 0,0014] | −0,08 | 88/200 |
+| Support, tropical (7×7 − 3×3) | −0,0033 | [−0,0076 ; 0,0010] | −0,10 | 86/200 |
+| Non-linéarité, 3×3 (T − S) | −0,0013 | [−0,0026 ; 0,0001] | −0,13 | 97/200 |
+| Non-linéarité, 7×7 (T − S) | −0,0029 | [−0,0051 ; −0,0007] | −0,18 | 75/200 |
+| Interaction (T7−T3) − (S7−S3) | −0,0016 | [−0,0043 ; 0,0011] | −0,08 | 92/200 |
+
+* Tous les effets estimés sont négatifs et petits ; seul le contraste
+  non-linéarité à 7×7 exclut zéro de son IC. Le contraste pratique de −0,0046
+  se décompose en ~−0,0017 de support et ~−0,0029 de non-linéarité.
+* L'interaction n'est pas significative : ces données ne permettent pas
+  d'attribuer l'écart au support plutôt qu'à la non-linéarité ; les deux
+  contributions sont du même ordre.
+* Contrôle de cohérence : les cellules partagées avec le run de référence
+  (Sobel 3×3, tropical 7×7) donnent exactement les mêmes valeurs par image
+  (écart maximal 0) — les runs sont déterministes.
+* Robustesse (3 graines, 100 images de test par graine, F moyen/image) :
+  Sobel 3×3 = 0,4401 ± 0,0046 ; tropical 3×3 = 0,4389 ± 0,0031 ;
+  Sobel 7×7 = 0,4409 ± 0,0020 ; tropical 7×7 = 0,4394 ± 0,0006. À 3×3,
+  Δ = −0,0007 / −0,0052 / +0,0023 (une graine inverse le signe) ; à 7×7,
+  Δ = −0,0023 / −0,0024 / +0,0001.
+* Coût : les rapports tropical/Sobel à support égal sont incohérents selon le
+  run (0,80× en 3×3, 1,31× en 7×7) et le même Sobel 3×3 varie de 0,0068 à
+  0,0112 s/image. Aucun surcoût opérateur fiable ne peut être tiré de ces
+  mesures ; le support 7×7 semble coûter ~1,5–2,5× le 3×3. Un benchmark
+  répété en ordre randomisé est nécessaire.
+
+Le rapport détaillé est généré par `h3_compare` :
+
+```bash
+./build/h3_compare results/full results/sobel7 results/tropical3 results/2x2
+```
+
+`RAPPORT_2X2.md` est une copie de `results/2x2/RAPPORT_2X2.md`.
+
+Le rapport du run de référence, les tableaux et les courbes SVG sont générés à
+partir des CSV par `h3_report` et `h3_plot` :
 
 ```bash
 ./build/h3_report results/full
@@ -234,14 +288,39 @@ ctest --test-dir build --output-on-failure
 cp results/full/RAPPORT_H3.md RAPPORT_H3.md
 ```
 
-Contrôles de support, à lancer dans des dossiers séparés :
+Contrôles à support égal (mêmes options, seuls `--out`, `--sobel-support` et
+`--tropical-variant` changent) :
 
 ```bash
 # Sobel 7x7 contre tropical plat 7x7 (support egal)
-./build/h3_experiment ... --out results/sobel7 --sobel-support 7
+./build/h3_experiment \
+  --bsr-root data/BSR/BSDS500/data \
+  --nyu /mnt/disk/Download/nyu_depth_v2_labeled.mat \
+  --out results/sobel7 \
+  --train-sizes 1,2,5,10,25,50,100,200 \
+  --max-epochs 400 --eval-every 5 --lr 0.02 \
+  --threshold-images 25 --convergence-images 10 \
+  --test-curve-limit 50 --test-final-limit 0 \
+  --seed-test-limit 100 --nyu-limit 50 \
+  --seeds 12345,777,2024 \
+  --sobel-support 7 --tropical-variant flat7 --nms-radius 1
 
 # Sobel 3x3 contre tropical plat 3x3 (support egal)
-./build/h3_experiment ... --out results/tropical3 --tropical-variant flat3
+./build/h3_experiment \
+  --bsr-root data/BSR/BSDS500/data \
+  --nyu /mnt/disk/Download/nyu_depth_v2_labeled.mat \
+  --out results/tropical3 \
+  --train-sizes 1,2,5,10,25,50,100,200 \
+  --max-epochs 400 --eval-every 5 --lr 0.02 \
+  --threshold-images 25 --convergence-images 10 \
+  --test-curve-limit 50 --test-final-limit 0 \
+  --seed-test-limit 100 --nyu-limit 50 \
+  --seeds 12345,777,2024 \
+  --sobel-support 3 --tropical-variant flat3 --nms-radius 1
+
+# Analyse du plan 2x2
+./build/h3_compare results/full results/sobel7 results/tropical3 results/2x2
+cp results/2x2/RAPPORT_2X2.md RAPPORT_2X2.md
 
 # Ablations NMS
 ./build/h3_experiment ... --out results/nms7 --nms-radius 3

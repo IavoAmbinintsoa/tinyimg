@@ -164,14 +164,17 @@ sur les 200 images au seuil du modele principal.
 | Tropical | test | 200 | 17,9 | 0,0893 | 3,0 | 0,0152 |
 
 Le cout total inclut lecture JPEG/MAT, echantillonnage, flou, operateur
-et statistiques. Seule la colonne `Operateur` isole le gradient et sert
-a comparer les operateurs ; les totaux par etape sont mesures
-sequemment (Sobel puis tropical), donc sensibles au cache et a l'etat
-CPU, et ne doivent pas etre lus comme un effet de l'operateur.
+et statistiques. Seule la colonne `Operateur` isole le gradient, mais elle
+est mesuree sequentiellement (Sobel puis tropical) : les controles a support
+egal donnent des rapports opposes (0,80x et 1,31x) et le meme Sobel 3x3
+varie de 0,0068 a 0,0112 s/image entre runs. Aucun ratio tropical/Sobel ne
+doit etre lu comme un effet de l'operateur sans benchmark repete et
+randomise.
 
 Temps d'entrainement du modele plein (indicatif, meme code) : Sobel = 9,6 s, Tropical = 6,5 s.
 
-Rapport tropical / Sobel sur le gradient seul (test final) : 1,36. Le rapport brut des totaux (0,68) est reporte pour l'audit, pas comme
+Rapport tropical / Sobel sur le gradient seul (test final) : 1,36, non reproduit par les controles a support
+egal et non attribuable a l'operateur. Le rapport brut des totaux (0,68) est reporte pour l'audit, pas comme
 mesure de l'operateur.
 
 ## 6. Transfert hors distribution (NYU Depth V2)
@@ -209,9 +212,12 @@ tableau mixte : tropical plus tot sur 3 criteres, Sobel sur 1, egalite sur 1, sa
 **Efficacite en donnees.** Delta F_BSDS moyen sur les petites tailles
 (<= 10 images) = -0,0075.
 
-**Compromis.** Sur le gradient seul, le tropical coute 1,36 fois le temps de Sobel (test final) ;
-le cout total de la chaine, domine par les fonctions partagees, ne
-permet pas de departager les operateurs dans ce run sequentiel.
+**Compromis.** Sur le gradient seul, le tropical coute 1,36 fois le temps de Sobel (test final) dans ce run ;
+mais les controles a support egal mesurent des rapports incoherents
+(0,80x et 1,31x) et le meme Sobel 3x3 varie de 0,0068 a 0,0112 s/image
+entre runs. Cette mesure sequentielle n'est pas attribuable a l'operateur
+et ne doit pas etre presentee comme un surcout fiable ; un benchmark
+repete en ordre randomise est requis.
 
 **Conclusion.** Sobel est plus precis sur le test BSDS, tandis que le
 tropical atteint plus tot 95 % du gain sur une partie des metriques
@@ -220,16 +226,18 @@ Les deux operateurs echangent un avantage contre un autre, sans
 dominance nette : l'effet de precision est petit (0,99 %),
 la metrique consensus secondaire favorise le tropical, la variabilite
 inter-graines (0,0040) est du meme ordre que l'effet,
-et le gradient tropical est plus couteux (environ 1,36x Sobel au test final).
+et le cout du gradient tropical n'est pas attribuable (ratio 1,36x dans ce run,
+non reproduit par les controles a support egal).
 
 ## 8. Limites
 
 - Un seul modele lineaire (regression logistique). Les conclusions ne
   s'etendent pas directement a un CNN ni a un autre classifieur.
 - Le contraste principal compare Sobel 3x3 et tropical plat 7x7 : taille de fenetre et
-  non-linearite tropicale restent confondues. Le controle de support
-  Sobel 7x7 est produit par un run separe (`--sobel-support 7`) ; il n'est
-  pas fusionne dans ce rapport.
+  non-linearite tropicale restent confondues. Les controles a support
+  egal sont produits par des runs separes (`--sobel-support 7`,
+  `--tropical-variant flat3`) analyses par `h3_compare` ; ils ne sont
+  pas fusionnes dans ce rapport.
 - Le nombre d'annotations humaines varie selon l'image ; l'entrainement
   utilise un seuil de votes, l'evaluation agrege toutes les annotations.
 - Un seul seuil de decision par operateur, calibre sur la validation ;

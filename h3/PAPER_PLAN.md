@@ -9,13 +9,20 @@ Sobel and Tropical Morphology for Learned Boundary Detection*
 **Type de papier** : étude expérimentale contrôlée / benchmark reproductible. Ce n'est
 pas une nouvelle méthode de détection de contours, ni une revendication d'état de l'art.
 
-**Message clé (run de référence, contrôles 2×2 à exécuter)** : à modèle,
-caractéristiques, pixels d'entraînement et protocole identiques, l'opérateur tropical
-ne domine pas Sobel. Sur la métrique BSDS un-à-un, Sobel garde un petit avantage de
-précision (ΔF = −0,0046) ; le critère de convergence pré-spécifié sature, un critère
-de gain complémentaire est mixte, et le gradient tropical coûte 1,36× plus cher. Le
-signe du petit effet de précision dépend de la métrique (la consensus plusieurs-pour-un
-favorise le tropical). Le choix de l'opérateur est un compromis, pas un avantage gratuit.
+**Message clé (run de référence + plan 2×2)** : à modèle, caractéristiques,
+pixels d'entraînement et protocole identiques, l'opérateur tropical ne domine pas
+Sobel. Sur la métrique BSDS un-à-un, Sobel garde un petit avantage de précision
+(ΔF = −0,0046). Le plan 2×2 montre que tous les effets estimés sont négatifs et
+petits ; seul l'effet de non-linéarité à support 7×7 exclut zéro (−0,0029
+[−0,0051 ; −0,0007]), tandis que les effets de support et l'interaction ne sont
+pas significatifs : l'écart ne s'attribue proprement ni au support ni à la
+non-linéarité, les deux contributions étant du même ordre (~−0,002). Le critère
+de convergence pré-spécifié sature, un critère de gain complémentaire est mixte,
+et les mesures de coût ne permettent pas d'attribuer un surcoût fiable à
+l'opérateur (les contrôles à support égal donnent 0,80× et 1,31×). Le signe du
+petit effet de précision dépend de la métrique (la consensus plusieurs-pour-un
+favorise le tropical). Le choix de l'opérateur est un compromis, pas un avantage
+gratuit.
 
 ---
 
@@ -25,12 +32,12 @@ favorise le tropical). Le choix de l'opérateur est un compromis, pas un avantag
 |---|---|
 | Question principale | Un détecteur entraîné sur des réponses tropicales est-il plus précis et/ou plus rapide à converger qu'un détecteur entraîné sur des réponses de Sobel ? |
 | Sous-questions | Précision (F_τ), vitesse de convergence (métriques communes), efficacité en données, coût, robustesse multi-graines, transfert hors distribution |
-| Réponse du run de référence (2026-12-10) | Précision : Sobel devant, ΔF_BSDS = −0,0046 [−0,0086 ; −0,0005], 80/200 images. Convergence : critère pré-spécifié saturé (0/4) ; critère de gain mixte (tropical 3, Sobel 1, égalité 1). Coût du gradient : ×1,36. La consensus du pilote donne +0,0044 et inverse le signe. Contrôles 2×2 à exécuter. |
+| Réponse (runs du 2026-12-10) | Précision (contraste pratique) : Sobel devant, ΔF_BSDS = −0,0046 [−0,0086 ; −0,0005], 80/200 images. Plan 2×2 : effets tous négatifs et petits ; seul le contraste non-linéarité à 7×7 exclut zéro (−0,0029 [−0,0051 ; −0,0007]) ; support et interaction non significatifs. Convergence : critère pré-spécifié saturé (0/4) ; critère de gain mixte (tropical 3, Sobel 1, égalité 1). Coût : mesures non concluantes (0,80× à 1,31× à support égal). La consensus du pilote donne +0,0044 et inverse le signe. |
 | Contribution principale | Décomposition propre des effets « taille de support » et « non-linéarité tropicale » via un plan factoriel 2×2, avec protocole et analyse statistique pré-spécifiés |
 | Public cible | Vision par ordinateur, traitement d'images mathématique, morphologie, apprentissage |
 | Longueur visée | 8 pages + références (conférence) ou article complet (IPOL/JMIV) |
 | Artefact | Code C++ autonome `h3/`, résultats CSV, figures SVG/PDF, release taguée et DOI Zenodo |
-| Statut | Run de référence exécuté (3 graines, 200 images de test, tropical plat 7×7) ; contrôles 2×2 (Sobel7, Tropical3) et ablations à exécuter ; manuscrit à rédiger (voir §3, §9 et §14) |
+| Statut | Run de référence et contrôles 2×2 exécutés (3 graines, 200 images de test) ; ablations (poids, NMS, caractéristiques, seuil) à exécuter ; manuscrit à rédiger (voir §3, §9 et §14) |
 
 ---
 
@@ -258,8 +265,8 @@ Ablation : jeu « opérateur seul » (les 3 cartes de gradient) vs jeu complet.
 * **Puissance** : sur le run de référence BSDS un-à-un, l'écart-type des différences
   par image est ≈ 0,030 (d_z = −0,15 pour Δ = −0,0046, n = 200), soit une erreur-type
   d'environ 0,0021. L'IC bootstrap est cohérent. Le papier rapporte l'IC et la taille
-  d'effet, pas seulement une p-valeur ; les contrôles 2×2 devront vérifier que la
-  puissance reste suffisante après correction de Holm.
+  d'effet, pas seulement une p-valeur ; les contrôles 2×2 sont exécutés (voir §4.2)
+  et la correction de Holm sur cette famille reste à appliquer dans l'analyse finale.
 * **Multi-graines** : moyenne ± écart-type ; le Δ par graine est reporté ; pas de test
   inférentiel sur 3–5 graines.
 * **Courbe** : bootstrap sur les images et les graines pour les IC des points et des
@@ -273,7 +280,7 @@ Ablation : jeu « opérateur seul » (les 3 cartes de gradient) vs jeu complet.
 | Principal | Sobel3, Tropical7 plat | 3 | 200 | 200 | **fait** (run de référence 2026-12-10) |
 | Courbe | Sobel3, Tropical7 plat | 3 | 1–200 | 50 | **fait** (incluse dans le run de référence) |
 | Convergence | Sobel3, Tropical7 plat | 3 | 200 | 200 | **fait** (incluse dans le run de référence) |
-| Factoriel | + Tropical3, Sobel7 | 3 | 200 | 200 | **en cours** (lancé le 2026-12-10 ; contrôles `--sobel-support 7`, `--tropical-variant flat3`) |
+| Factoriel | + Tropical3, Sobel7 | 3 | 200 | 200 | **fait** (2026-12-10 ; `results/sobel7`, `results/tropical3` ; analyse `h3_compare` → `results/2x2`) |
 | Ablations | pondéré, NMS (7×7, aucun), features, seuil | 3 | 200 | 200 | câblées ; non exécutées (seul NMS 3×3 est dans le run de référence) |
 | NYU | Sobel3, Tropical7 plat | 1–3 | 200 | 50–200 | **fait** (50 images, 1 graine, 2 vérités) |
 
@@ -307,7 +314,54 @@ plusieurs-pour-un, tropical pondéré) donnait +0,0035 [0,0013 ; 0,0058], 128/20
 images. Le changement de métrique et d'opérateur inverse le signe ; c'est précisément
 pourquoi le protocole corrigé remplace ce chiffre.
 
-### 4.2 Courbe d'apprentissage et efficacité en données
+### 4.2 Décomposition 2×2 support × non-linéarité (résultats scientifiques principaux)
+
+Contrôles exécutés avec le même protocole que le run de référence (3 graines,
+200 images de test, NMS 3×3, marge 18 px). Les cellules sont lues dans les runs
+`tropical3` (support 3) et `sobel7` (support 7) ; le run `full` sert de contrôle
+de cohérence.
+
+| Cellule | Seuil | F_BSDS global | F moyen/image |
+|---|---:|---:|---:|
+| Sobel 3×3 | 0,84 | 0,4640 | 0,4508 |
+| Tropical 3×3 | 0,85 | 0,4638 | 0,4495 |
+| Sobel 7×7 | 0,77 | 0,4598 | 0,4491 |
+| Tropical 7×7 | 0,72 | 0,4534 | 0,4462 |
+
+Contrastes appariés par image (graine 12345, Δ = gauche − droite, IC bootstrap
+95 %, 10 000 tirages) :
+
+| Contraste | ΔF | IC 95 % | d_z | Gains |
+|---|---|---:|---:|---:|
+| Support, Sobel (7×7 − 3×3) | −0,0017 | [−0,0048 ; 0,0014] | −0,08 | 88/200 |
+| Support, tropical (7×7 − 3×3) | −0,0033 | [−0,0076 ; 0,0010] | −0,10 | 86/200 |
+| Non-linéarité, 3×3 (T − S) | −0,0013 | [−0,0026 ; 0,0001] | −0,13 | 97/200 |
+| Non-linéarité, 7×7 (T − S) | −0,0029 | [−0,0051 ; −0,0007] | −0,18 | 75/200 |
+| Interaction (T7−T3) − (S7−S3) | −0,0016 | [−0,0043 ; 0,0011] | −0,08 | 92/200 |
+
+* Tous les effets estimés sont négatifs pour le tropical et petits
+  (|ΔF| < 0,0035). Le contraste pratique de −0,0046 se décompose en ~−0,0017
+  de support et ~−0,0029 de non-linéarité, somme cohérente avec le contraste
+  principal.
+* Le seul contraste dont l'IC exclut zéro est la non-linéarité à support 7×7
+  (−0,0029). L'interaction n'est pas significative : ces données ne montrent
+  pas que l'effet de la non-linéarité dépend du support. Il ne faut donc
+  conclure ni « l'écart vient du support » ni « l'écart vient de la
+  non-linéarité » : les deux contributions sont petites et du même ordre.
+* Contrôle de cohérence exact : les cellules partagées avec le run de
+  référence (Sobel 3×3, tropical 7×7) donnent les mêmes valeurs par image
+  (écart maximal 0). Les runs sont déterministes et comparables.
+* Robustesse inter-graines (F moyen/image, 100 images de test par graine) :
+  Sobel 3×3 = 0,4401 ± 0,0046 ; tropical 3×3 = 0,4389 ± 0,0031 ;
+  Sobel 7×7 = 0,4409 ± 0,0020 ; tropical 7×7 = 0,4394 ± 0,0006.
+  Δ tropical−Sobel : 3×3 = −0,0007 / −0,0052 / +0,0023 ; 7×7 = −0,0023 /
+  −0,0024 / +0,0001. À 3×3 une graine inverse le signe ; à 7×7 le tropical
+  reste derrière sur deux graines et pratiquement à égalité sur la troisième.
+* Ces résultats sont descriptifs : 3 graines, un modèle linéaire, une seule
+  métrique principale. Ils sont générés par `h3_compare` dans
+  `results/2x2/RAPPORT_2X2.md` et `results/2x2/support_2x2.csv`.
+
+### 4.3 Courbe d'apprentissage et efficacité en données
 
 * Figure F_τ vs n (échelle log) avec IC.
 * Ajustement puissance : F∞, a, b par opérateur ; test de différence des paramètres.
@@ -317,7 +371,7 @@ pourquoi le protocole corrigé remplace ce chiffre.
   calculée sur 50 images de test et reste bruitée ; l'étude définitive doit la
   recalculer sur 200 images et plusieurs graines avant tout ajustement puissance.
 
-### 4.3 Convergence
+### 4.4 Convergence
 
 * Courbes AUC/AP/F1 pixel/F_BSDS de validation vs époque (métriques communes,
   seuil fixe 0,5 ; variante calibrée en sensibilité).
@@ -340,27 +394,33 @@ pourquoi le protocole corrigé remplace ce chiffre.
   la vitesse. Le run définitif devra répéter les trajectoires sur plusieurs graines
   et plus d'images de validation.
 
-### 4.4 Robustesse multi-graines
+### 4.5 Robustesse multi-graines
 
 * Moyenne ± écart-type du F_τ par opérateur ; Δ par graine ; stabilité du seuil.
 * Run de référence (3 graines, 100 images de test par graine, seuil propre) :
   Sobel = 0,4401 ± 0,0046 ; tropical = 0,4394 ± 0,0006.
-  Δ par graine = −0,0032 / −0,0027 / +0,0039 : une graine inverse le signe.
+  Δ par graine = −0,0033 / −0,0027 / +0,0039 : une graine inverse le signe.
   Seuils : 0,84 / 0,84 / 0,87 (Sobel) et 0,72 / 0,72 / 0,73 (tropical).
 * Tableau des 5 graines si le budget le permet ; pas de surinterprétation sur 3.
 
-### 4.5 Coût
+### 4.6 Coût
 
 * s/image d'extraction ; temps d'entraînement par époque ; temps de calibration ;
   temps d'évaluation de bout en bout.
-* Run de référence, gradient seul au test : 0,0112 s/image (Sobel) contre
-  0,0152 s/image (tropical), soit **×1,36**. Le coût total mesuré séquentiellement
-  (0,1315 contre 0,0893 s/image) n'est pas attribuable à l'opérateur : cache et état
-  CPU diffèrent entre les deux passes.
-* Ratio tropical/Sobel avec IC (mesures répétées) : à refaire en ordre randomisé ou
-  avec répétitions alternées.
+* Gradient seul, moyenne des trois étapes d'extraction (train/validation/test) :
+  Sobel 3×3 = 0,0093 s/image ; tropical 3×3 = 0,0074 (ratio 0,80×) ;
+  Sobel 7×7 = 0,0140 ; tropical 7×7 = 0,0183 (ratio 1,31×).
+* Les deux contrôles à support égal donnent des rapports opposés (0,80× et 1,31×),
+  et le même Sobel 3×3 vaut 0,0093 s/image dans `tropical3` contre 0,0124 dans
+  `full`. La variabilité inter-runs dépasse l'effet opérateur : **aucun surcoût
+  fiable de la non-linéarité tropicale ne peut être tiré de ces runs**. Le support
+  7×7 semble coûter ~1,5–2,5× le 3×3, à confirmer.
+* Le ×1,36 du run de référence (0,0112 contre 0,0152 au test) n'est pas reproduit ;
+  il ne doit pas être présenté comme le coût de l'opérateur.
+* Mesure à refaire : benchmark isolé, répétitions alternées ou ordre randomisé,
+  avec IC sur des mesures répétées.
 
-### 4.6 Transfert hors distribution (NYU Depth V2)
+### 4.7 Transfert hors distribution (NYU Depth V2)
 
 * Vérité principale : discontinuités de profondeur (|∇profondeur| > seuil), plus proches
   de la notion de contour que les frontières de labels.
@@ -371,10 +431,10 @@ pourquoi le protocole corrigé remplace ce chiffre.
   ne sont pas des annotations humaines.
 * Les scores NYU ne sont pas comparables aux scores BSDS ; le dire explicitement.
 
-### 4.7 Ablations
+### 4.8 Ablations
 
-1. **Support** : Sobel3 vs Sobel7 ; Tropical3 vs Tropical7.
-2. **Non-linéarité** : Sobel3 vs Tropical3 ; Sobel7 vs Tropical7.
+1. **Support** : Sobel3 vs Sobel7 ; Tropical3 vs Tropical7 — *fait*, voir §4.2.
+2. **Non-linéarité** : Sobel3 vs Tropical3 ; Sobel7 vs Tropical7 — *fait*, voir §4.2.
 3. **Poids** : Tropical7 plat vs pondéré (poids calibrés en annexe A).
 4. **NMS** : NMS 3×3 (référence), NMS 7×7 et aucun NMS (`--nms-radius 0`). Une
    direction dérivée de la réponse tropicale reste une extension possible ; elle n'est
@@ -386,7 +446,7 @@ pourquoi le protocole corrigé remplace ce chiffre.
 Chaque ablation doit être présentée comme secondaire/exploratoire, avec la même
 prudence statistique.
 
-### 4.8 Analyse exploratoire
+### 4.9 Analyse exploratoire
 
 * Distribution des ΔF par image ; corrélation avec la densité de contours, le contraste,
   la texture.
@@ -525,13 +585,13 @@ des travaux réellement lus, et ne pas inventer de lien théorique.
 
 ### 9.2 Priorités en cas de temps limité
 
-1. Run principal (Sobel3 vs Tropical7 plat), 3 graines, 200 images (5 si budget).
-2. Convergence sur métriques communes.
-3. Courbe d'apprentissage 200 images.
-4. Ablation support/non-linéarité (Tropical3, Sobel7).
-5. NMS et poids pondéré.
-6. NYU profondeur.
-7. Analyses exploratoires.
+1. Run principal (Sobel3 vs Tropical7 plat), 3 graines, 200 images (5 si budget). — *fait*
+2. Convergence sur métriques communes. — *fait*
+3. Courbe d'apprentissage 200 images. — *fait* (50 images de test)
+4. Ablation support/non-linéarité (Tropical3, Sobel7). — *fait* (plan 2×2, §4.2)
+5. NMS et poids pondéré. — *à faire*
+6. NYU profondeur. — *fait* (50 images, 1 graine)
+7. Analyses exploratoires. — *à faire*
 
 ### 9.3 Risques et parades
 
@@ -614,16 +674,22 @@ Les figures et tableaux commités doivent être petits (PDF/SVG), pas les CSV lo
 > validation metrics, data efficiency from 1 to 200 training images, cost, and
 > out-of-distribution transfer to NYU Depth V2. In the reference run, Sobel contours
 > yield a small but statistically significant accuracy advantage (ΔF_τ = −0.0046, 95%
-> CI [−0.0086, −0.0005]; 80/200 images favor tropical). The pre-specified convergence
-> criterion saturates, and a complementary gain criterion is mixed; there is no robust
-> speed advantage. Tropical gradient extraction costs 1.36× more. A many-to-one
+> CI [−0.0086, −0.0005]; 80/200 images favor tropical). A 2×2 support × nonlinearity
+> design shows that all estimated effects are small and negative; only the 7×7
+> nonlinearity contrast excludes zero (−0.0029, 95% CI [−0.0051, −0.0007]), and the
+> interaction is inconclusive, so the gap cannot be cleanly attributed to support or
+> to nonlinearity. The pre-specified convergence criterion
+> saturates, and a complementary gain criterion is mixed; there is no robust
+> speed advantage. Extraction-cost measurements are not reproducible across runs, so
+> we do not claim a reliable operator overhead. A many-to-one
 > consensus metric reverses the sign of the accuracy effect, so the small effect is
 > metric-dependent. NYU transfer is slightly favorable to tropical but inconclusive.
 > We conclude that tropical operators are not a free lunch for learned boundary
-> detection; Sobel remains a strong default when both accuracy and cost matter.
+> detection; Sobel remains a strong default when accuracy matters.
 
-Les valeurs sont celles du run de référence (2026-12-10). Ne pas soumettre l'abstract
-sans avoir exécuté les contrôles 2×2 et régénéré chaque chiffre depuis les CSV.
+Les valeurs sont celles des runs du 2026-12-10 (référence + plan 2×2). Ne pas
+soumettre l'abstract sans avoir régénéré chaque chiffre depuis les CSV et exécuté
+les ablations restantes.
 
 ---
 
@@ -667,11 +733,11 @@ et affiliations) reste à fournir avant la rédaction.
    3 votes (nombre d'annotations variable), évaluation par annotation. Si vous voulez
    un entraînement sur une seule annotation (plus proche de l'évaluation), c'est un
    changement de protocole à valider.
-5. **Contrôles de support** — *validé le 2026-12-10* : le contraste pratique
+5. **Contrôles de support** — *validé et exécuté le 2026-12-10* : le contraste pratique
    Sobel 3×3 vs tropical plat 7×7 reste le résultat de référence ; les contrastes à
    support égal (Sobel 7×7 vs tropical 7×7, Sobel 3×3 vs tropical 3×3) sont les
-   résultats scientifiques principaux et sont exécutés avec 3 graines et 200 images
-   de test, comme le run de référence.
+   résultats scientifiques principaux et ont été exécutés avec 3 graines et 200 images
+   de test (`results/sobel7`, `results/tropical3` ; analyse §4.2).
 6. **NMS** — *fixé* : Sobel 3×3 pour les deux opérateurs ; ablations NMS 7×7 et
    aucun NMS. La direction tropicale n'est pas implémentée.
 7. **Graines** — *proposé* : 3 graines (12 345, 777, 2024) pour le run de référence,
