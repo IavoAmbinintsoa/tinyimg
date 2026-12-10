@@ -48,6 +48,9 @@ target_compile_options(h3_report PRIVATE -Wall -Wextra -Wpedantic -O2)
 add_executable(h3_compare src/compare.cpp)
 target_compile_options(h3_compare PRIVATE -Wall -Wextra -Wpedantic -O2)
 
+add_executable(h3_ablation src/ablation.cpp)
+target_compile_options(h3_ablation PRIVATE -Wall -Wextra -Wpedantic -O2)
+
 enable_testing()
 
 add_executable(h3_tests
