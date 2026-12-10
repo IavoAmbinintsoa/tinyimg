@@ -8,16 +8,24 @@
 namespace h3 {
 
 // Flou gaussien separable. Le bord (rayon) reste a 0, comme dans le
-// pipeline H1 : les experiences ignorent une marge interieure.
+// pipeline du pilote : les experiences ignorent une marge interieure.
 GrayImage gaussianBlur(const GrayImage& image, double sigma);
 
-// Norme du gradient de Sobel, divisee par 8 (convention H1).
-GrayImage sobelMagnitude(const GrayImage& image);
+// Norme du gradient de Sobel. `radius` = 1 donne le noyau 3x3 classique,
+// `radius` = 3 donne son extension separable 7x7 (lissage triangulaire et
+// derivee lineaire), normalisee pour qu'un echelon unitaire donne 0,5.
+GrayImage sobelMagnitude(const GrayImage& image, int radius = 1);
+
+// Composantes gx et gy du meme gradient de Sobel. Partagees par la norme et
+// par la suppression des non-maxima, afin d'utiliser exactement le meme
+// operateur aux deux endroits.
+void sobelComponents(const GrayImage& image, int radius, GrayImage& gx, GrayImage& gy);
 
 using TropicalWeights = std::array<double, 4>;
 
-// Gradient tropical (max,+) : delta_b(I) - epsilon_b(I), fenetre 7x7.
-// u[0] = 0, u[i] <= 0 ; les poids -1e9 desactivent les pixels eloignes.
+// Gradient tropical (max,+) : delta_b(I) - epsilon_b(I). Le rayon effectif est
+// deduit des poids : les poids -1e9 desactivent les pixels eloignes.
+// u[0] = 0, u[i] <= 0.
 GrayImage tropicalGradient(const GrayImage& image, const TropicalWeights& u);
 
 TropicalWeights flat3x3Weights();

@@ -65,10 +65,13 @@ public:
         : width_(width), height_(height), title_(title) {}
 
     void line(double x1, double y1, double x2, double y2,
-              const std::string& stroke = "#cccccc", double width = 1.0) {
+              const std::string& stroke = "#cccccc", double width = 1.0,
+              bool dashed = false) {
         out_ << "<line x1='" << fmt(x1, 1) << "' y1='" << fmt(y1, 1)
              << "' x2='" << fmt(x2, 1) << "' y2='" << fmt(y2, 1)
-             << "' stroke='" << stroke << "' stroke-width='" << fmt(width, 1) << "'/>\n";
+             << "' stroke='" << stroke << "' stroke-width='" << fmt(width, 1) << "'";
+        if (dashed) out_ << " stroke-dasharray='6 4'";
+        out_ << "/>\n";
     }
 
     void text(double x, double y, const std::string& value, int size = 12,
@@ -78,9 +81,12 @@ public:
              << "' text-anchor='" << anchor << "' fill='" << fill << "'>" << value << "</text>\n";
     }
 
-    void polyline(const std::vector<Point>& points, const std::string& color) {
+    void polyline(const std::vector<Point>& points, const std::string& color,
+                  bool dashed = false) {
         if (points.size() < 2) return;
-        out_ << "<polyline fill='none' stroke='" << color << "' stroke-width='2.5' points='";
+        out_ << "<polyline fill='none' stroke='" << color << "' stroke-width='2.5'";
+        if (dashed) out_ << " stroke-dasharray='6 4'";
+        out_ << " points='";
         for (const Point& p : points)
             out_ << fmt(p.x, 1) << "," << fmt(p.y, 1) << " ";
         out_ << "'/>\n";
@@ -113,11 +119,13 @@ struct Series {
     std::string name;
     std::string color;
     std::vector<Point> points;
+    bool dashed = false;
 };
 
 void drawChart(const std::string& path, const std::string& title,
                const std::string& xLabel, const std::string& yLabel,
-               const std::vector<Series>& series, bool logX) {
+               const std::vector<Series>& series, bool logX,
+               bool clipZero = false) {
     const int width = 860, height = 540;
     const double left = 90, right = 30, top = 60, bottom = 70;
     const double plotW = width - left - right;
@@ -149,6 +157,7 @@ void drawChart(const std::string& path, const std::string& title,
     const double pad = 0.08 * std::max(1e-9, yMax - yMin);
     yMin -= pad;
     yMax += pad;
+    if (clipZero) yMin = std::max(0.0, yMin);
 
     Svg svg(width, height, title);
     svg.text(width / 2.0, 32, title, 18);
@@ -190,15 +199,16 @@ void drawChart(const std::string& path, const std::string& title,
     // Legendes et courbes
     for (std::size_t s = 0; s < series.size(); ++s) {
         const double lx = left + 20 + s * 190.0;
-        svg.line(lx, top - 18, lx + 30, top - 18, series[s].color, 3.0);
+        svg.line(lx, top - 18, lx + 30, top - 18, series[s].color, 3.0, series[s].dashed);
         svg.text(lx + 38, top - 14, series[s].name, 12, "start");
 
         std::vector<Point> screen;
         screen.reserve(series[s].points.size());
         for (const Point& p : series[s].points)
             screen.push_back({transformX(p.x), transformY(p.y)});
-        svg.polyline(screen, series[s].color);
-        for (const Point& p : screen) svg.circle(p.x, p.y, series[s].color);
+        svg.polyline(screen, series[s].color, series[s].dashed);
+        if (!series[s].dashed)
+            for (const Point& p : screen) svg.circle(p.x, p.y, series[s].color);
     }
 
     if (!svg.save(path))
@@ -214,7 +224,7 @@ int main(int argc, char** argv) {
     }
     const std::string dir = argv[1];
 
-    // Courbe d'apprentissage : F_tau vs nombre d'images.
+    // Courbe d'apprentissage : F_BSDS vs nombre d'images.
     {
         std::vector<std::string> header;
         const std::vector<Row> rows = readCsv(dir + "/learning_curve_test.csv", header);
@@ -241,9 +251,55 @@ int main(int argc, char** argv) {
                 series.push_back(entry.second);
             }
             drawChart(dir + "/learning_curve.svg",
-                      "H3 - F_tau de test vs nombre d'images d'entrainement",
-                      "Images d'entrainement (echelle log2)", "F_tau (tau = 4,3 px)",
-                      series, true);
+                      "H3 - F_BSDS de test vs nombre d'images d'entrainement",
+                      "Images d'entrainement (echelle log2)",
+                      "F_BSDS (appariement un-a-un)", series, true, true);
+        }
+    }
+
+    // Courbe de convergence : F_BSDS de validation vs epoque, modele plein.
+    {
+        std::vector<std::string> header;
+        const std::vector<Row> rows = readCsv(dir + "/convergence.csv", header);
+        const int op = column(header, "operator");
+        const int seed = column(header, "seed");
+        const int images = column(header, "train_images");
+        const int epoch = column(header, "epoch");
+        const int ftau = column(header, "val_f1_tau_05");
+        if (op >= 0 && seed >= 0 && images >= 0 && epoch >= 0 && ftau >= 0 && !rows.empty()) {
+            const std::string mainSeed = rows.front().fields[seed];
+            std::string maxImages = rows.front().fields[images];
+            for (const Row& row : rows)
+                if (std::stoi(row.fields[images]) > std::stoi(maxImages))
+                    maxImages = row.fields[images];
+
+            std::map<std::string, Series> byOperator;
+            byOperator["Sobel"] = {"Sobel @0,5", "#1f77b4", {}};
+            byOperator["Tropical"] = {"Tropical @0,5", "#d62728", {}};
+            const int ftauCalibrated = column(header, "val_f1_tau_calibrated");
+            byOperator["SobelCal"] = {"Sobel calibre", "#9ecae1", {}, true};
+            byOperator["TropicalCal"] = {"Tropical calibre", "#f4a3a3", {}, true};
+            for (const Row& row : rows) {
+                if (row.fields[seed] != mainSeed || row.fields[images] != maxImages) continue;
+                const std::string& name = row.fields[op];
+                if (!byOperator.count(name)) continue;
+                byOperator[name].points.push_back(
+                    {std::stod(row.fields[epoch]), std::stod(row.fields[ftau])});
+                if (ftauCalibrated >= 0)
+                    byOperator[name + "Cal"].points.push_back(
+                        {std::stod(row.fields[epoch]),
+                         std::stod(row.fields[ftauCalibrated])});
+            }
+            std::vector<Series> series;
+            for (const std::string key : {"Sobel", "Tropical", "SobelCal", "TropicalCal"}) {
+                auto& entry = byOperator[key];
+                std::sort(entry.points.begin(), entry.points.end(),
+                          [](const Point& a, const Point& b) { return a.x < b.x; });
+                if (!entry.points.empty()) series.push_back(entry);
+            }
+            drawChart(dir + "/convergence.svg",
+                      "H3 - F_BSDS de validation vs epoque (" + maxImages + " images)",
+                      "Epoque", "F_BSDS (trait plein : seuil 0,5)", series, false, true);
         }
     }
 
@@ -279,7 +335,7 @@ int main(int argc, char** argv) {
                           [](const Point& a, const Point& b) { return a.x < b.x; });
                 series.push_back(entry.second);
             }
-            drawChart(dir + "/convergence.svg",
+            drawChart(dir + "/convergence_loss.svg",
                       "H3 - perte de validation vs epoque (" + maxImages + " images)",
                       "Epoque", "Perte de validation", series, false);
         }

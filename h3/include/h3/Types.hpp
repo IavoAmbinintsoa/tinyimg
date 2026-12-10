@@ -51,17 +51,6 @@ struct GrayImage {
     }
 };
 
-struct GroundTruth {
-    int width = 0;
-    int height = 0;
-    // Nombre d'annotateurs (0..6) ayant marque le pixel comme contour.
-    std::vector<std::uint8_t> votes;
-
-    bool empty() const { return width <= 0 || height <= 0 || votes.empty(); }
-    std::uint8_t& at(int x, int y) { return votes[static_cast<std::size_t>(y) * width + x]; }
-    std::uint8_t at(int x, int y) const { return votes[static_cast<std::size_t>(y) * width + x]; }
-};
-
 struct BoundaryMap {
     int width = 0;
     int height = 0;
@@ -74,6 +63,23 @@ struct BoundaryMap {
     bool empty() const { return width <= 0 || height <= 0 || data.empty(); }
     std::uint8_t& at(int x, int y) { return data[static_cast<std::size_t>(y) * width + x]; }
     std::uint8_t at(int x, int y) const { return data[static_cast<std::size_t>(y) * width + x]; }
+};
+
+struct GroundTruth {
+    int width = 0;
+    int height = 0;
+    // Nombre d'annotateurs ayant marque le pixel comme contour. Le nombre
+    // d'annotations varie d'une image BSDS500 a l'autre (il n'est pas fixe a 6).
+    std::vector<std::uint8_t> votes;
+    // Une carte binaire par annotation humaine, dans l'ordre du fichier MAT.
+    // Elle sert a l'evaluation officielle BSDS (appariement annotation par
+    // annotation), tandis que `votes` sert a l'echantillonnage d'entrainement.
+    std::vector<BoundaryMap> annotations;
+    int nAnnotations = 0;
+
+    bool empty() const { return width <= 0 || height <= 0 || votes.empty(); }
+    std::uint8_t& at(int x, int y) { return votes[static_cast<std::size_t>(y) * width + x]; }
+    std::uint8_t at(int x, int y) const { return votes[static_cast<std::size_t>(y) * width + x]; }
 };
 
 struct Score {

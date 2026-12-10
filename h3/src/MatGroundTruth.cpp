@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <matio.h>
 
@@ -43,12 +44,17 @@ GroundTruth readBsdsGroundTruth(const std::string& path) {
 
         // MATLAB stocke les matrices en column-major : data[x * h + y].
         const auto* data = static_cast<const std::uint8_t*>(boundaries->data);
+        BoundaryMap annotation(w, h, 0);
         for (int y = 0; y < h; ++y) {
             for (int x = 0; x < w; ++x) {
-                if (data[static_cast<std::size_t>(x) * h + y])
+                if (data[static_cast<std::size_t>(x) * h + y]) {
                     ++truth.votes[static_cast<std::size_t>(y) * w + x];
+                    annotation.at(x, y) = 1;
+                }
             }
         }
+        truth.annotations.push_back(std::move(annotation));
+        ++truth.nAnnotations;
     }
 
     Mat_VarFree(cell);

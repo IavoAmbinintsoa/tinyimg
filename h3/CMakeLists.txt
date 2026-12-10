@@ -44,3 +44,18 @@ target_compile_options(h3_plot PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_executable(h3_report src/report.cpp)
 target_compile_options(h3_report PRIVATE -Wall -Wextra -Wpedantic -O2)
+
+enable_testing()
+
+add_executable(h3_tests
+    tests/test_core.cpp
+    src/Filters.cpp
+    src/Features.cpp
+    src/LogisticRegression.cpp
+    src/Metrics.cpp
+)
+target_include_directories(h3_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_compile_options(h3_tests PRIVATE -Wall -Wextra -Wpedantic -O2)
+add_test(NAME h3_core COMMAND h3_tests)

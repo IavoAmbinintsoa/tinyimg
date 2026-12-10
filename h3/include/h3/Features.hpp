@@ -15,8 +15,12 @@ enum class Operator {
 
 struct FeatureConfig {
     Operator op = Operator::Sobel;
+    // Support de Sobel : 3 (noyau 3x3) ou 7 (extension separable 7x7).
+    // Sans effet pour l'operateur tropical, dont le rayon est deduit des poids.
+    int support = 3;
     std::vector<double> sigmas = {1.0, 2.0, 4.0};
-    TropicalWeights tropicalWeights = weighted7x7Weights();
+    // Operateur tropical principal : plat 7x7, sans parametre.
+    TropicalWeights tropicalWeights = flat7x7Weights();
 };
 
 struct FeatureMaps {
@@ -42,8 +46,14 @@ public:
 
     int nFeatures() const { return nFeatures_; }
     int margin() const { return margin_; }
+    int operatorRadius() const { return operatorRadius_; }
     const FeatureConfig& config() const { return config_; }
     const std::vector<std::string>& names() const { return names_; }
+
+    // Temps cumule passe dans l'operateur de gradient (hors flou et
+    // statistiques), pour separer le cout de l'operateur du cout de bout en bout.
+    double operatorSeconds() const { return operatorSeconds_; }
+    void resetOperatorSeconds() const { operatorSeconds_ = 0.0; }
 
     FeatureMaps compute(const GrayImage& gray) const;
 
@@ -54,7 +64,9 @@ private:
     FeatureConfig config_;
     int nFeatures_ = 0;
     int margin_ = 0;
+    int operatorRadius_ = 1;
     std::vector<std::string> names_;
+    mutable double operatorSeconds_ = 0.0;
 };
 
 const char* operatorName(Operator op);

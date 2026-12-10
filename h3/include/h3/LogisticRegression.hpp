@@ -12,13 +12,27 @@ struct LogisticConfig {
     int evalEvery = 10;
     int patience = 60;       // en evaluations
     bool verbose = false;
+    // Conserve les poids bruts a chaque evaluation : permet d'evaluer la
+    // trajectoire (F_tau par epoque) sans reentrainer.
+    bool recordSnapshots = false;
 };
 
 struct EpochRecord {
     int epoch = 0;
     double trainLoss = 0.0;
     double valLoss = 0.0;
+    // F1 pixel au seuil fixe 0,5 (et non au meilleur seuil de l'epoque).
     double valF1 = 0.0;
+    double valPrecision = 0.0;
+    double valRecall = 0.0;
+    double valAuc = 0.0;
+    double valAp = 0.0;
+};
+
+struct EpochSnapshot {
+    int epoch = 0;
+    std::vector<double> weightsRaw;
+    double biasRaw = 0.0;
 };
 
 struct TrainResult {
@@ -30,6 +44,7 @@ struct TrainResult {
     std::vector<double> weightsRaw;  // w / sigma
     double biasRaw = 0.0;
     std::vector<EpochRecord> history;
+    std::vector<EpochSnapshot> snapshots;
     int bestEpoch = 0;
     double bestValF1 = 0.0;
     double finalTrainLoss = 0.0;

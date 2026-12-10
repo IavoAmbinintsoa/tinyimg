@@ -25,6 +25,7 @@ struct ExperimentConfig {
     double l2 = 1e-3;
 
     int thresholdImages = 25;    // images de validation pour calibrer le seuil
+    int convergenceImages = 10;  // images fixes pour la trajectoire F_tau
     int testCurveLimit = 50;     // images de test pour les courbes
     int testFinalLimit = 0;      // 0 = toutes les images de test
     int seedTestLimit = 100;     // images de test pour la robustesse multi-graines
@@ -33,24 +34,50 @@ struct ExperimentConfig {
     bool verbose = false;
 
     std::vector<std::uint32_t> seeds = {12345, 777, 2024};
-    double tau = 4.3;
-    int margin = 16;
+    // Tolerance BSDS : tau = tauScale x diagonale. Si `tau` > 0, cette valeur
+    // fixe prend le dessus (utile pour reproduire un ancien run).
+    double tauScale = 0.0075;
+    double tau = 0.0;
+    int margin = 18;
+    // 3x3 (reference) ou 7x7 (controle de support).
+    int sobelSupport = 3;
+    // Rayon du Sobel utilise par la suppression des non-maxima (1 = 3x3,
+    // 3 = 7x7, 0 = pas de NMS). Le NMS est fixe dans l'experience principale.
+    int nmsRadius = 1;
+    // "flat7" (primaire du papier), "flat3" ou "weighted7" (pilote).
+    std::string tropicalVariant = "flat7";
+    // Seuil de discontinuite de profondeur NYU, en metres par pixel.
+    double nyuDepthThreshold = 0.05;
 };
 
 struct ThresholdChoice {
     double threshold = 0.5;
-    double precision = 0.0;
-    double recall = 0.0;
-    double f1 = 0.0;
+    double precision = 0.0;     // precision BSDS globale
+    double recall = 0.0;        // rappel BSDS global
+    double f1 = 0.0;            // F_BSDS global (critere de selection)
+    double meanImageF = 0.0;    // moyenne des F par image
+    double consensusF1 = 0.0;   // metrique consensus du pilote
 };
 
 struct TestSummary {
     int nImages = 0;
     double meanPrecision = 0.0;
     double meanRecall = 0.0;
-    double meanF = 0.0;
+    double meanF = 0.0;          // moyenne des F par image
+    double globalPrecision = 0.0;
+    double globalRecall = 0.0;
+    double globalF = 0.0;        // compteurs BSDS sommes sur les images
+    double meanConsensusF = 0.0;
+    double meanConsensusPrecision = 0.0;
+    double meanConsensusRecall = 0.0;
     double seconds = 0.0;
+    double operatorSeconds = 0.0;
+    long long nDetected = 0;
+    long long nTruth = 0;
+    long long matchedDetected = 0;
+    long long matchedTruth = 0;
     std::vector<double> perImageF;
+    std::vector<double> perImageConsensusF;
     std::vector<std::string> imageNames;
 };
 

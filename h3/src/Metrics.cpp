@@ -2,11 +2,27 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <limits>
 #include <numeric>
+#include <queue>
+#include <vector>
 
 #include "h3/Filters.hpp"
 
 namespace h3 {
+namespace {
+
+int safeMargin(int margin) {
+    return std::max(0, margin);
+}
+
+}  // namespace
+
+double tauForImage(int width, int height, double scale) {
+    return scale * std::sqrt(static_cast<double>(width) * width
+                             + static_cast<double>(height) * height);
+}
 
 BoundaryMap dilateDisk(const BoundaryMap& map, double tau) {
     BoundaryMap out(map.width, map.height, 0);
@@ -30,22 +46,24 @@ BoundaryMap dilateDisk(const BoundaryMap& map, double tau) {
 }
 
 TruthContext prepareTruth(const BoundaryMap& truth, double tau, int margin) {
+    const int m = safeMargin(margin);
     TruthContext context;
     context.truth = truth;
     context.near = dilateDisk(truth, tau);
-    for (int y = margin; y < truth.height - margin; ++y)
-        for (int x = margin; x < truth.width - margin; ++x)
+    for (int y = m; y < truth.height - m; ++y)
+        for (int x = m; x < truth.width - m; ++x)
             if (truth.at(x, y)) ++context.pixels;
     return context;
 }
 
-Score fmeasurePrepared(const BoundaryMap& detected, const TruthContext& truth,
-                       double tau, int margin) {
+Score consensusFmeasurePrepared(const BoundaryMap& detected, const TruthContext& truth,
+                                double tau, int margin) {
+    const int m = safeMargin(margin);
     const BoundaryMap detectedNear = dilateDisk(detected, tau);
 
     long long nDetected = 0, nGoodDetected = 0, nFoundTruth = 0;
-    for (int y = margin; y < truth.truth.height - margin; ++y) {
-        for (int x = margin; x < truth.truth.width - margin; ++x) {
+    for (int y = m; y < truth.truth.height - m; ++y) {
+        for (int x = m; x < truth.truth.width - m; ++x) {
             if (detected.at(x, y)) {
                 ++nDetected;
                 if (truth.near.at(x, y)) ++nGoodDetected;
@@ -62,8 +80,174 @@ Score fmeasurePrepared(const BoundaryMap& detected, const TruthContext& truth,
     return score;
 }
 
+Score consensusFmeasure(const BoundaryMap& detected, const BoundaryMap& truth,
+                        double tau, int margin) {
+    return consensusFmeasurePrepared(
+        detected, prepareTruth(truth, tau, margin), tau, margin);
+}
+
 Score fmeasure(const BoundaryMap& detected, const BoundaryMap& truth, double tau, int margin) {
-    return fmeasurePrepared(detected, prepareTruth(truth, tau, margin), tau, margin);
+    return consensusFmeasure(detected, truth, tau, margin);
+}
+
+MatchResult matchBoundaries(const BoundaryMap& detected, const BoundaryMap& truth,
+                            double tau, int margin) {
+    MatchResult result;
+    if (detected.width != truth.width || detected.height != truth.height
+        || detected.width <= 0 || detected.height <= 0) {
+        return result;
+    }
+
+    const int m = safeMargin(margin);
+    const int width = detected.width;
+    const int height = detected.height;
+
+    std::vector<int> left;
+    std::vector<int> right;
+    left.reserve(4096);
+    right.reserve(4096);
+    for (int y = m; y < height - m; ++y) {
+        for (int x = m; x < width - m; ++x) {
+            if (detected.at(x, y)) left.push_back(y * width + x);
+            if (truth.at(x, y)) right.push_back(y * width + x);
+        }
+    }
+
+    result.nDetected = static_cast<long long>(left.size());
+    result.nTruth = static_cast<long long>(right.size());
+    if (left.empty() || right.empty()) return result;
+
+    // Grille spatiale des pixels de verite. Une cellule de cote ceil(tau)
+    // garantit qu'un voisin a distance <= tau est dans l'une des 9 cellules.
+    const int cell = std::max(1, static_cast<int>(std::ceil(tau)));
+    const int gridWidth = (width + cell - 1) / cell;
+    const int gridHeight = (height + cell - 1) / cell;
+    std::vector<std::vector<int>> grid(
+        static_cast<std::size_t>(gridWidth) * gridHeight);
+    for (std::size_t j = 0; j < right.size(); ++j) {
+        const int index = right[j];
+        const int x = index % width;
+        const int y = index / width;
+        grid[static_cast<std::size_t>(y / cell) * gridWidth + (x / cell)]
+            .push_back(static_cast<int>(j));
+    }
+
+    std::vector<std::vector<int>> adjacency(left.size());
+    const double tau2 = tau * tau;
+    for (std::size_t i = 0; i < left.size(); ++i) {
+        const int index = left[i];
+        const int x = index % width;
+        const int y = index / width;
+        const int cx = x / cell;
+        const int cy = y / cell;
+        for (int gy = std::max(0, cy - 1); gy <= std::min(gridHeight - 1, cy + 1); ++gy) {
+            for (int gx = std::max(0, cx - 1); gx <= std::min(gridWidth - 1, cx + 1); ++gx) {
+                for (int j : grid[static_cast<std::size_t>(gy) * gridWidth + gx]) {
+                    const int other = right[static_cast<std::size_t>(j)];
+                    const int ox = other % width;
+                    const int oy = other / width;
+                    const double dx = static_cast<double>(x - ox);
+                    const double dy = static_cast<double>(y - oy);
+                    if (dx * dx + dy * dy <= tau2) adjacency[i].push_back(j);
+                }
+            }
+        }
+    }
+
+    // Hopcroft-Karp : cardinalite maximale.
+    const int nLeft = static_cast<int>(left.size());
+    const int nRight = static_cast<int>(right.size());
+    std::vector<int> matchLeft(static_cast<std::size_t>(nLeft), -1);
+    std::vector<int> matchRight(static_cast<std::size_t>(nRight), -1);
+    std::vector<int> distance(static_cast<std::size_t>(nLeft), -1);
+
+    auto bfs = [&]() {
+        std::queue<int> queue;
+        bool foundFree = false;
+        for (int i = 0; i < nLeft; ++i) {
+            if (matchLeft[static_cast<std::size_t>(i)] == -1) {
+                distance[static_cast<std::size_t>(i)] = 0;
+                queue.push(i);
+            } else {
+                distance[static_cast<std::size_t>(i)] = -1;
+            }
+        }
+        while (!queue.empty()) {
+            const int i = queue.front();
+            queue.pop();
+            for (int j : adjacency[static_cast<std::size_t>(i)]) {
+                const int next = matchRight[static_cast<std::size_t>(j)];
+                if (next == -1) {
+                    foundFree = true;
+                } else if (distance[static_cast<std::size_t>(next)] == -1) {
+                    distance[static_cast<std::size_t>(next)] =
+                        distance[static_cast<std::size_t>(i)] + 1;
+                    queue.push(next);
+                }
+            }
+        }
+        return foundFree;
+    };
+
+    auto dfs = [&](auto&& self, int i) -> bool {
+        for (int j : adjacency[static_cast<std::size_t>(i)]) {
+            const int next = matchRight[static_cast<std::size_t>(j)];
+            if (next == -1
+                || (distance[static_cast<std::size_t>(next)]
+                        == distance[static_cast<std::size_t>(i)] + 1
+                    && self(self, next))) {
+                matchLeft[static_cast<std::size_t>(i)] = j;
+                matchRight[static_cast<std::size_t>(j)] = i;
+                return true;
+            }
+        }
+        distance[static_cast<std::size_t>(i)] = -1;
+        return false;
+    };
+
+    long long matches = 0;
+    while (bfs()) {
+        for (int i = 0; i < nLeft; ++i) {
+            if (matchLeft[static_cast<std::size_t>(i)] == -1 && dfs(dfs, i))
+                ++matches;
+        }
+    }
+
+    result.matchedDetected = matches;
+    result.matchedTruth = matches;
+    return result;
+}
+
+Score bsdsFmeasure(const BoundaryMap& detected,
+                   const std::vector<BoundaryMap>& annotations,
+                   double tau, int margin,
+                   MatchResult* aggregate) {
+    long long sumDetected = 0;
+    long long sumTruth = 0;
+    long long matchedDetected = 0;
+    long long matchedTruth = 0;
+    for (const BoundaryMap& annotation : annotations) {
+        const MatchResult match = matchBoundaries(detected, annotation, tau, margin);
+        sumDetected += match.nDetected;
+        sumTruth += match.nTruth;
+        matchedDetected += match.matchedDetected;
+        matchedTruth += match.matchedTruth;
+    }
+    if (aggregate) {
+        aggregate->nDetected += sumDetected;
+        aggregate->nTruth += sumTruth;
+        aggregate->matchedDetected += matchedDetected;
+        aggregate->matchedTruth += matchedTruth;
+    }
+
+    Score score;
+    score.precision = sumDetected
+        ? static_cast<double>(matchedDetected) / static_cast<double>(sumDetected) : 0.0;
+    score.recall = sumTruth
+        ? static_cast<double>(matchedTruth) / static_cast<double>(sumTruth) : 0.0;
+    score.f = (score.precision + score.recall > 0.0)
+        ? 2.0 * score.precision * score.recall / (score.precision + score.recall) : 0.0;
+    return score;
 }
 
 BoundaryMap thresholdProbability(const GrayImage& probability, double threshold) {
@@ -73,21 +257,17 @@ BoundaryMap thresholdProbability(const GrayImage& probability, double threshold)
     return map;
 }
 
-GrayImage nonMaximumSuppression(const GrayImage& probability, const GrayImage& gray, double sigma) {
+GrayImage nonMaximumSuppression(const GrayImage& probability, const GrayImage& gray,
+                                double sigma, int radius) {
     const GrayImage smooth = gaussianBlur(gray, sigma);
+    GrayImage gx, gy;
+    sobelComponents(smooth, std::max(1, radius), gx, gy);
     GrayImage result(probability.width, probability.height, 0.0f);
 
     for (int y = 1; y < probability.height - 1; ++y) {
         for (int x = 1; x < probability.width - 1; ++x) {
-            const float gx =
-                -smooth.at(x - 1, y - 1) + smooth.at(x + 1, y - 1)
-                - 2.0f * smooth.at(x - 1, y) + 2.0f * smooth.at(x + 1, y)
-                - smooth.at(x - 1, y + 1) + smooth.at(x + 1, y + 1);
-            const float gy =
-                -smooth.at(x - 1, y - 1) - 2.0f * smooth.at(x, y - 1) - smooth.at(x + 1, y - 1)
-                + smooth.at(x - 1, y + 1) + 2.0f * smooth.at(x, y + 1) + smooth.at(x + 1, y + 1);
-
-            double angle = std::atan2(static_cast<double>(gy), static_cast<double>(gx)) * 180.0 / M_PI;
+            double angle = std::atan2(static_cast<double>(gy.at(x, y)),
+                                      static_cast<double>(gx.at(x, y))) * 180.0 / M_PI;
             if (angle < 0.0) angle += 180.0;
             int dx = 1, dy = 0;
             if (angle >= 22.5 && angle < 67.5) { dx = 1; dy = 1; }
@@ -154,6 +334,42 @@ double sampleAuc(const std::vector<double>& probabilities,
     if (nPositive == 0 || nNegative == 0) return 0.5;
     return (rankSum - 0.5 * nPositive * (nPositive + 1))
          / (static_cast<double>(nPositive) * nNegative);
+}
+
+double sampleAveragePrecision(const std::vector<double>& probabilities,
+                              const std::vector<std::uint8_t>& labels) {
+    if (labels.empty()) return 0.0;
+    std::vector<std::size_t> order(labels.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return probabilities[a] > probabilities[b];
+    });
+
+    long long positives = 0;
+    for (std::uint8_t label : labels)
+        if (label) ++positives;
+    if (positives == 0) return 0.0;
+
+    double averagePrecision = 0.0;
+    long long tp = 0, fp = 0;
+    long long previousTp = 0;
+    std::size_t i = 0;
+    while (i < order.size()) {
+        std::size_t j = i;
+        while (j + 1 < order.size()
+               && probabilities[order[j + 1]] == probabilities[order[i]])
+            ++j;
+        for (std::size_t k = i; k <= j; ++k) {
+            if (labels[order[k]]) ++tp;
+            else ++fp;
+        }
+        const double precision = (tp + fp)
+            ? static_cast<double>(tp) / static_cast<double>(tp + fp) : 0.0;
+        averagePrecision += precision * static_cast<double>(tp - previousTp);
+        previousTp = tp;
+        i = j + 1;
+    }
+    return averagePrecision / static_cast<double>(positives);
 }
 
 }  // namespace h3

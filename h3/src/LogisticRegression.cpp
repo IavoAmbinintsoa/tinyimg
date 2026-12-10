@@ -7,6 +7,9 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
+
+#include "h3/Metrics.hpp"
 
 namespace h3 {
 namespace {
@@ -18,30 +21,17 @@ double binaryLoss(double score, int label) {
     return std::log1p(std::exp(z));
 }
 
-double bestThresholdF1(const std::vector<double>& probabilities,
-                       const std::vector<std::uint8_t>& labels,
-                       double& bestThreshold) {
-    double best = -1.0;
-    bestThreshold = 0.5;
-    for (int step = 1; step <= 19; ++step) {
-        const double threshold = 0.05 * step;
-        int tp = 0, fp = 0, fn = 0;
-        for (std::size_t i = 0; i < labels.size(); ++i) {
-            const bool pred = probabilities[i] >= threshold;
-            if (pred && labels[i]) ++tp;
-            else if (pred && !labels[i]) ++fp;
-            else if (!pred && labels[i]) ++fn;
-        }
-        const double precision = (tp + fp) ? static_cast<double>(tp) / (tp + fp) : 0.0;
-        const double recall = (tp + fn) ? static_cast<double>(tp) / (tp + fn) : 0.0;
-        const double f = (precision + recall > 0.0)
-            ? 2.0 * precision * recall / (precision + recall) : 0.0;
-        if (f > best) {
-            best = f;
-            bestThreshold = threshold;
-        }
+void computeRawWeights(const std::vector<double>& weights, double bias,
+                       const std::vector<double>& mean,
+                       const std::vector<double>& stddev,
+                       std::vector<double>& weightsRaw, double& biasRaw) {
+    const std::size_t d = weights.size();
+    weightsRaw.assign(d, 0.0);
+    biasRaw = bias;
+    for (std::size_t j = 0; j < d; ++j) {
+        weightsRaw[j] = weights[j] / stddev[j];
+        biasRaw -= weights[j] * mean[j] / stddev[j];
     }
-    return best;
 }
 
 }  // namespace
@@ -115,6 +105,7 @@ TrainResult LogisticRegression::fit(const float* X, const std::uint8_t* y, int n
     const double beta2 = 0.999;
     const double eps = 1e-8;
     double bestValLoss = std::numeric_limits<double>::infinity();
+    double bestValLossForF1 = std::numeric_limits<double>::infinity();
     int badEvaluations = 0;
     std::vector<double> valProb(static_cast<std::size_t>(nVal), 0.0);
 
@@ -178,15 +169,25 @@ TrainResult LogisticRegression::fit(const float* X, const std::uint8_t* y, int n
                 }
                 valLoss /= nVal;
                 record.valLoss = valLoss;
-                std::vector<std::uint8_t> labels(valY, valY + nVal);
-                double threshold = 0.5;
-                record.valF1 = bestThresholdF1(valProb, labels, threshold);
+                const std::vector<std::uint8_t> labels(valY, valY + nVal);
+                record.valF1 = sampleF1(valProb, labels, 0.5,
+                                        &record.valPrecision, &record.valRecall);
+                record.valAuc = sampleAuc(valProb, labels);
+                record.valAp = sampleAveragePrecision(valProb, labels);
 
-                if (record.valF1 > result.bestValF1 + 1e-12) {
+                // Selection : meilleur F1 pixel au seuil 0,5 ; a egalite, la
+                // perte de validation la plus basse departage (le F1 sature
+                // souvent des les premieres epoques).
+                const bool betterF1 = record.valF1 > result.bestValF1 + 1e-12;
+                const bool tieWithLowerLoss =
+                    std::fabs(record.valF1 - result.bestValF1) <= 1e-12
+                    && valLoss < bestValLossForF1 - 1e-12;
+                if (betterF1 || tieWithLowerLoss) {
                     result.bestValF1 = record.valF1;
                     result.bestEpoch = epoch;
                     result.weights = w;
                     result.bias = b;
+                    bestValLossForF1 = valLoss;
                 }
                 if (valLoss < bestValLoss - 1e-6) {
                     bestValLoss = valLoss;
@@ -198,6 +199,14 @@ TrainResult LogisticRegression::fit(const float* X, const std::uint8_t* y, int n
                 result.bestEpoch = epoch;
                 result.weights = w;
                 result.bias = b;
+            }
+
+            if (config.recordSnapshots) {
+                EpochSnapshot snapshot;
+                snapshot.epoch = epoch;
+                computeRawWeights(w, b, result.mean, result.stddev,
+                                  snapshot.weightsRaw, snapshot.biasRaw);
+                result.snapshots.push_back(std::move(snapshot));
             }
 
             result.history.push_back(record);
@@ -216,15 +225,8 @@ TrainResult LogisticRegression::fit(const float* X, const std::uint8_t* y, int n
         result.bestEpoch = config.maxEpochs;
     }
     result.finalTrainLoss = result.history.empty() ? 0.0 : result.history.back().trainLoss;
-    result.weightsRaw.assign(static_cast<std::size_t>(d), 0.0);
-    result.biasRaw = result.bias;
-    for (int j = 0; j < d; ++j) {
-        result.weightsRaw[static_cast<std::size_t>(j)] =
-            result.weights[static_cast<std::size_t>(j)] / result.stddev[static_cast<std::size_t>(j)];
-        result.biasRaw -= result.weights[static_cast<std::size_t>(j)]
-                        * result.mean[static_cast<std::size_t>(j)]
-                        / result.stddev[static_cast<std::size_t>(j)];
-    }
+    computeRawWeights(result.weights, result.bias, result.mean, result.stddev,
+                      result.weightsRaw, result.biasRaw);
 
     const auto end = std::chrono::steady_clock::now();
     result.trainSeconds = std::chrono::duration<double>(end - start).count();

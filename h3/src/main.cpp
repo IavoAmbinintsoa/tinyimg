@@ -36,6 +36,13 @@ void printUsage() {
         << "  --test-final-limit N  images de test pour le modele final (0 = toutes)\n"
         << "  --nyu-limit N         images NYU (defaut 50)\n"
         << "  --threshold-images N  images de validation pour le seuil (defaut 25)\n"
+        << "  --convergence-images N images fixes pour la trajectoire F_tau (defaut 10)\n"
+        << "  --tau X               tolerance BSDS fixe en pixels (sinon echelle)\n"
+        << "  --tau-scale X         tolerance BSDS = X x diagonale (defaut 0.0075)\n"
+        << "  --sobel-support N     support de Sobel : 3 (defaut) ou 7\n"
+        << "  --tropical-variant V  flat7 (papier), flat3 ou weighted7 (pilote)\n"
+        << "  --nms-radius N        rayon du Sobel du NMS : 1 (defaut), 3, 0 = aucun\n"
+        << "  --nyu-depth-threshold X  seuil de discontinuite de profondeur (m/px)\n"
         << "  --seed-test-limit N   images de test pour les graines (defaut 100)\n"
         << "  --seeds LIST          graines separees par des virgules (defaut 12345,777,2024)\n"
         << "  --no-nyu              desactive l'evaluation NYU\n"
@@ -94,6 +101,34 @@ int main(int argc, char** argv) {
             config.useNyu = false;
         } else if (arg == "--threshold-images") {
             config.thresholdImages = std::stoi(next());
+        } else if (arg == "--convergence-images") {
+            config.convergenceImages = std::stoi(next());
+        } else if (arg == "--tau") {
+            config.tau = std::stod(next());
+        } else if (arg == "--tau-scale") {
+            config.tauScale = std::stod(next());
+        } else if (arg == "--sobel-support") {
+            config.sobelSupport = std::stoi(next());
+            if (config.sobelSupport != 3 && config.sobelSupport != 7) {
+                std::cerr << "--sobel-support doit valoir 3 ou 7\n";
+                return 1;
+            }
+        } else if (arg == "--tropical-variant") {
+            config.tropicalVariant = next();
+            if (config.tropicalVariant != "flat7"
+                && config.tropicalVariant != "flat3"
+                && config.tropicalVariant != "weighted7") {
+                std::cerr << "--tropical-variant doit valoir flat7, flat3 ou weighted7\n";
+                return 1;
+            }
+        } else if (arg == "--nms-radius") {
+            config.nmsRadius = std::stoi(next());
+            if (config.nmsRadius != 0 && config.nmsRadius != 1 && config.nmsRadius != 3) {
+                std::cerr << "--nms-radius doit valoir 0, 1 ou 3\n";
+                return 1;
+            }
+        } else if (arg == "--nyu-depth-threshold") {
+            config.nyuDepthThreshold = std::stod(next());
         } else if (arg == "--seed-test-limit") {
             config.seedTestLimit = std::stoi(next());
         } else if (arg == "--seeds") {
@@ -126,6 +161,7 @@ int main(int argc, char** argv) {
         config.maxEpochs = 120;
         config.evalEvery = 5;
         config.thresholdImages = 5;
+        config.convergenceImages = 5;
         config.testCurveLimit = 10;
         config.testFinalLimit = 20;
         config.seedTestLimit = 10;

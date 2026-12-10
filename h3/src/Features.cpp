@@ -1,6 +1,7 @@
 #include "h3/Features.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <sstream>
 
@@ -14,7 +15,20 @@ FeatureExtractor::FeatureExtractor(FeatureConfig config) : config_(std::move(con
     int maxRadius = 0;
     for (double sigma : config_.sigmas)
         maxRadius = std::max(maxRadius, static_cast<int>(std::ceil(3.0 * sigma)));
-    margin_ = maxRadius + 4;  // + rayon tropical (3) + 1 pixel de securite
+
+    if (config_.op == Operator::Sobel) {
+        operatorRadius_ = std::max(1, config_.support / 2);
+    } else {
+        operatorRadius_ = 0;
+        for (int i = 0; i < 4; ++i)
+            if (config_.tropicalWeights[static_cast<std::size_t>(i)] > -1e8)
+                operatorRadius_ = i;
+    }
+
+    // Marge commune aux deux operateurs : rayon du flou + support maximal
+    // (7x7, rayon 3) + statistiques 7x7 (rayon 3). Elle ne depend pas de
+    // l'operateur evalue, ce qui garde la zone d'evaluation identique.
+    margin_ = maxRadius + 3 + 3;
     nFeatures_ = static_cast<int>(config_.sigmas.size()) * 6 + 3;
 
     std::ostringstream oss;
@@ -42,9 +56,12 @@ FeatureMaps FeatureExtractor::compute(const GrayImage& gray) const {
     int f = 0;
     for (double sigma : config_.sigmas) {
         const GrayImage smooth = gaussianBlur(gray, sigma);
+        const auto operatorStart = std::chrono::steady_clock::now();
         const GrayImage gradient = config_.op == Operator::Sobel
-            ? sobelMagnitude(smooth)
+            ? sobelMagnitude(smooth, operatorRadius_)
             : tropicalGradient(smooth, config_.tropicalWeights);
+        operatorSeconds_ += std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - operatorStart).count();
         const GrayImage mean3 = boxMean(gradient, 1);
         const GrayImage max3 = boxMax(gradient, 1);
         const GrayImage mean7 = boxMean(gradient, 3);

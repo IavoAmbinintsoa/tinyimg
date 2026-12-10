@@ -7,7 +7,8 @@
 namespace h3 {
 
 // Lit un fichier `groundTruth/*.mat` de BSDS500 et renvoie, pour chaque pixel,
-// le nombre d'annotateurs (0..6) ayant dessine un contour.
+// le nombre d'annotateurs ayant dessine un contour, ainsi que chaque carte
+// d'annotation separement. Le nombre d'annotations est variable selon l'image.
 GroundTruth readBsdsGroundTruth(const std::string& path);
 
 // Seuil de consensus : un pixel est un contour si au moins `minVotes`

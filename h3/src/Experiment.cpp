@@ -7,10 +7,12 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <numeric>
 #include <random>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 #include "h3/Dataset.hpp"
 #include "h3/Features.hpp"
@@ -31,49 +33,103 @@ double secondsSince(const Clock::time_point& start) {
     return std::chrono::duration<double>(Clock::now() - start).count();
 }
 
+double toleranceFor(const ExperimentConfig& config, int width, int height) {
+    return config.tau > 0.0 ? config.tau : tauForImage(width, height, config.tauScale);
+}
+
+FeatureConfig makeFeatureConfig(const ExperimentConfig& config, Operator op) {
+    FeatureConfig feature;
+    feature.op = op;
+    feature.support = config.sobelSupport;
+    feature.sigmas = {1.0, 2.0, 4.0};
+    if (op == Operator::Tropical) {
+        if (config.tropicalVariant == "flat7")
+            feature.tropicalWeights = flat7x7Weights();
+        else if (config.tropicalVariant == "flat3")
+            feature.tropicalWeights = flat3x3Weights();
+        else if (config.tropicalVariant == "weighted7")
+            feature.tropicalWeights = weighted7x7Weights();
+        else
+            throw std::invalid_argument("Unknown tropical variant: " + config.tropicalVariant);
+    }
+    return feature;
+}
+
+std::string tropicalVariantLabel(const ExperimentConfig& config) {
+    if (config.tropicalVariant == "flat7") return "plat 7x7";
+    if (config.tropicalVariant == "flat3") return "plat 3x3";
+    if (config.tropicalVariant == "weighted7") return "pondere 7x7";
+    return config.tropicalVariant;
+}
+
+GrayImage thinProbability(const GrayImage& probability, const GrayImage& gray,
+                          const ExperimentConfig& config) {
+    if (config.nmsRadius <= 0) return probability;
+    return nonMaximumSuppression(probability, gray, 1.0, config.nmsRadius);
+}
+
 // ---------------------------------------------------------------------------
 // Convergence
 // ---------------------------------------------------------------------------
 
 struct Convergence {
-    int epochsTo90 = 0;
-    int epochsTo95 = 0;
-    int epochsTo99 = 0;
-    int epochsToMinLoss = 0;
-    int epochsToLoss95 = 0;
-    double minLoss = 0.0;
-    double initialLoss = 0.0;
+    int e90 = 0;
+    int e95 = 0;
+    int e99 = 0;
+    int eAuc95 = 0;
+    int eAp95 = 0;
+    int eFtau95 = 0;
+    int eMinValLoss = 0;
+    int eLoss95 = 0;
+    double initialValLoss = 0.0;
+    double minValLoss = 0.0;
+    double bestF1 = 0.0;
+    double bestAuc = 0.0;
+    double bestAp = 0.0;
+    double bestFtau = 0.0;
 };
-
-Convergence convergenceOf(const TrainResult& model) {
-    Convergence c;
-    if (model.history.empty()) return c;
-
-    // Vitesse d'optimisation : 95 % de la baisse de perte de validation.
-    c.initialLoss = model.history.front().valLoss;
-    c.minLoss = model.history.front().valLoss;
-    for (const EpochRecord& r : model.history) c.minLoss = std::min(c.minLoss, r.valLoss);
-    const double lossTarget = c.minLoss + 0.05 * std::max(1e-12, c.initialLoss - c.minLoss);
-
-    for (const EpochRecord& r : model.history) {
-        if (c.epochsTo90 == 0 && model.bestValF1 > 0.0 && r.valF1 >= 0.90 * model.bestValF1)
-            c.epochsTo90 = r.epoch;
-        if (c.epochsTo95 == 0 && model.bestValF1 > 0.0 && r.valF1 >= 0.95 * model.bestValF1)
-            c.epochsTo95 = r.epoch;
-        if (c.epochsTo99 == 0 && model.bestValF1 > 0.0 && r.valF1 >= 0.99 * model.bestValF1)
-            c.epochsTo99 = r.epoch;
-        if (c.epochsToMinLoss == 0 && r.trainLoss <= 1.005 * c.minLoss)
-            c.epochsToMinLoss = r.epoch;
-        if (c.epochsToLoss95 == 0 && r.valLoss <= lossTarget)
-            c.epochsToLoss95 = r.epoch;
-    }
-    return c;
-}
 
 int firstEpochAtValLoss(const TrainResult& model, double target) {
     for (const EpochRecord& record : model.history)
         if (record.valLoss <= target) return record.epoch;
     return 0;
+}
+
+Convergence convergenceOf(const TrainResult& model,
+                          const std::vector<std::pair<int, double>>& ftauHistory) {
+    Convergence c;
+    if (model.history.empty()) return c;
+
+    c.initialValLoss = model.history.front().valLoss;
+    c.minValLoss = model.history.front().valLoss;
+    for (const EpochRecord& r : model.history) {
+        c.minValLoss = std::min(c.minValLoss, r.valLoss);
+        c.bestF1 = std::max(c.bestF1, r.valF1);
+        c.bestAuc = std::max(c.bestAuc, r.valAuc);
+        c.bestAp = std::max(c.bestAp, r.valAp);
+    }
+    for (const auto& entry : ftauHistory)
+        c.bestFtau = std::max(c.bestFtau, entry.second);
+
+    const double lossTarget =
+        c.minValLoss + 0.05 * std::max(1e-12, c.initialValLoss - c.minValLoss);
+    for (const EpochRecord& r : model.history) {
+        if (c.e90 == 0 && c.bestF1 > 0.0 && r.valF1 >= 0.90 * c.bestF1) c.e90 = r.epoch;
+        if (c.e95 == 0 && c.bestF1 > 0.0 && r.valF1 >= 0.95 * c.bestF1) c.e95 = r.epoch;
+        if (c.e99 == 0 && c.bestF1 > 0.0 && r.valF1 >= 0.99 * c.bestF1) c.e99 = r.epoch;
+        if (c.eAuc95 == 0 && c.bestAuc > 0.0 && r.valAuc >= 0.95 * c.bestAuc)
+            c.eAuc95 = r.epoch;
+        if (c.eAp95 == 0 && c.bestAp > 0.0 && r.valAp >= 0.95 * c.bestAp)
+            c.eAp95 = r.epoch;
+        if (c.eMinValLoss == 0 && r.valLoss <= c.minValLoss + 1e-12)
+            c.eMinValLoss = r.epoch;
+        if (c.eLoss95 == 0 && r.valLoss <= lossTarget) c.eLoss95 = r.epoch;
+    }
+    for (const auto& entry : ftauHistory) {
+        if (c.eFtau95 == 0 && c.bestFtau > 0.0 && entry.second >= 0.95 * c.bestFtau)
+            c.eFtau95 = entry.first;
+    }
+    return c;
 }
 
 // ---------------------------------------------------------------------------
@@ -86,6 +142,7 @@ struct SampleScore {
     double recall = 0.0;
     double f1 = 0.0;
     double auc = 0.0;
+    double ap = 0.0;
 };
 
 SampleScore scoreSample(const TrainResult& model, const SampleSet& set) {
@@ -101,6 +158,7 @@ SampleScore scoreSample(const TrainResult& model, const SampleSet& set) {
     score.loss /= std::max(1, set.size());
     score.f1 = sampleF1(probabilities, set.y, 0.5, &score.precision, &score.recall);
     score.auc = sampleAuc(probabilities, set.y);
+    score.ap = sampleAveragePrecision(probabilities, set.y);
     return score;
 }
 
@@ -109,15 +167,16 @@ SampleScore scoreSample(const TrainResult& model, const SampleSet& set) {
 // ---------------------------------------------------------------------------
 
 GrayImage predictProbability(const GrayImage& gray, const FeatureMaps& maps,
-                             const TrainResult& model) {
+                             int nFeatures, const std::vector<double>& weightsRaw,
+                             double biasRaw) {
     GrayImage probability(gray.width, gray.height, 0.0f);
     const std::size_t plane = static_cast<std::size_t>(gray.width) * gray.height;
     for (int y = 0; y < gray.height; ++y) {
         for (int x = 0; x < gray.width; ++x) {
             const std::size_t offset = static_cast<std::size_t>(y) * gray.width + x;
-            double score = model.biasRaw;
-            for (int f = 0; f < model.nFeatures; ++f)
-                score += model.weightsRaw[static_cast<std::size_t>(f)]
+            double score = biasRaw;
+            for (int f = 0; f < nFeatures; ++f)
+                score += weightsRaw[static_cast<std::size_t>(f)]
                        * maps.data[static_cast<std::size_t>(f) * plane + offset];
             probability.data[offset] = static_cast<float>(LogisticRegression::sigmoid(score));
         }
@@ -125,13 +184,20 @@ GrayImage predictProbability(const GrayImage& gray, const FeatureMaps& maps,
     return probability;
 }
 
+GrayImage predictProbability(const GrayImage& gray, const FeatureMaps& maps,
+                             const TrainResult& model) {
+    return predictProbability(gray, maps, model.nFeatures, model.weightsRaw, model.biasRaw);
+}
+
 // ---------------------------------------------------------------------------
-// Threshold calibration on validation images (metric F_tau)
+// Threshold calibration on validation images
 // ---------------------------------------------------------------------------
 
 struct PreparedImage {
     GrayImage thin;   // probabilite apres NMS
-    TruthContext truth;
+    std::vector<BoundaryMap> annotations;
+    TruthContext consensusTruth;
+    double tau = 0.0;
     std::string name;
 };
 
@@ -139,11 +205,14 @@ std::vector<PreparedImage> prepareValidationImages(const std::vector<BsrItem>& i
                                                    const FeatureExtractor& extractor,
                                                    const TrainResult& model,
                                                    int limit,
+                                                   int firstIndex,
                                                    const ExperimentConfig& config) {
     std::vector<PreparedImage> prepared;
-    const int count = (limit > 0) ? std::min(limit, static_cast<int>(items.size()))
-                                  : static_cast<int>(items.size());
-    for (int i = 0; i < count; ++i) {
+    const int begin = std::max(0, std::min(firstIndex, static_cast<int>(items.size())));
+    const int available = static_cast<int>(items.size()) - begin;
+    const int count = (limit > 0) ? std::min(limit, available) : available;
+    extractor.resetOperatorSeconds();
+    for (int i = begin; i < begin + count; ++i) {
         const BsrItem& item = items[static_cast<std::size_t>(i)];
         const RGBImage rgb = readJpeg(item.imagePath);
         const GrayImage gray = toGrayscale(rgb);
@@ -154,42 +223,124 @@ std::vector<PreparedImage> prepareValidationImages(const std::vector<BsrItem>& i
         const FeatureMaps maps = extractor.compute(gray);
         const GrayImage probability = predictProbability(gray, maps, model);
         PreparedImage entry;
-        entry.thin = nonMaximumSuppression(probability, gray, 1.0);
-        entry.truth = prepareTruth(unionOfVotes(votes), config.tau, config.margin);
+        entry.thin = thinProbability(probability, gray, config);
+        entry.annotations = votes.annotations;
+        const double tau = toleranceFor(config, gray.width, gray.height);
+        entry.consensusTruth = prepareTruth(unionOfVotes(votes), tau, config.margin);
+        entry.tau = tau;
         entry.name = fs::path(item.imagePath).filename().string();
         prepared.push_back(std::move(entry));
     }
     return prepared;
 }
 
+struct ThresholdPoint {
+    double threshold = 0.0;
+    double meanF = 0.0;
+    double meanConsensusF = 0.0;
+    double globalF = 0.0;
+};
+
 ThresholdChoice chooseThreshold(const std::vector<PreparedImage>& prepared,
                                 const ExperimentConfig& config,
-                                std::vector<std::pair<double, double>>* curve = nullptr) {
+                                std::vector<ThresholdPoint>* curve = nullptr) {
     ThresholdChoice best;
     best.f1 = -1.0;
     if (prepared.empty()) return best;
 
     for (int step = 1; step <= 99; ++step) {
         const double threshold = 0.01 * step;
-        double sumP = 0.0, sumR = 0.0, sumF = 0.0;
+        double sumF = 0.0;
+        double sumFc = 0.0;
+        MatchResult total;
         for (const PreparedImage& image : prepared) {
             const BoundaryMap detected = thresholdProbability(image.thin, threshold);
-            const Score score = fmeasurePrepared(detected, image.truth, config.tau, config.margin);
-            sumP += score.precision;
-            sumR += score.recall;
+            const Score score = bsdsFmeasure(
+                detected, image.annotations, image.tau, config.margin, &total);
+            const Score consensus = consensusFmeasurePrepared(
+                detected, image.consensusTruth, image.tau, config.margin);
             sumF += score.f;
+            sumFc += consensus.f;
         }
         const double n = static_cast<double>(prepared.size());
-        const double meanF = sumF / n;
-        if (curve) curve->emplace_back(threshold, meanF);
-        if (meanF > best.f1) {
-            best.f1 = meanF;
-            best.precision = sumP / n;
-            best.recall = sumR / n;
+        const double globalPrecision = total.nDetected
+            ? static_cast<double>(total.matchedDetected) / total.nDetected : 0.0;
+        const double globalRecall = total.nTruth
+            ? static_cast<double>(total.matchedTruth) / total.nTruth : 0.0;
+        const double globalF = (globalPrecision + globalRecall > 0.0)
+            ? 2.0 * globalPrecision * globalRecall / (globalPrecision + globalRecall)
+            : 0.0;
+        if (curve) curve->push_back({threshold, sumF / n, sumFc / n, globalF});
+        if (globalF > best.f1) {
+            best.f1 = globalF;
+            best.precision = globalPrecision;
+            best.recall = globalRecall;
+            best.meanImageF = sumF / n;
+            best.consensusF1 = sumFc / n;
             best.threshold = threshold;
         }
     }
     return best;
+}
+
+// ---------------------------------------------------------------------------
+// Convergence images (features cached once)
+// ---------------------------------------------------------------------------
+
+struct ConvergenceImage {
+    GrayImage gray;
+    FeatureMaps maps;
+    std::vector<BoundaryMap> annotations;
+    double tau = 0.0;
+    std::string name;
+};
+
+std::vector<ConvergenceImage> prepareConvergenceImages(const std::vector<BsrItem>& items,
+                                                       const FeatureExtractor& extractor,
+                                                       int limit,
+                                                       const ExperimentConfig& config) {
+    std::vector<ConvergenceImage> prepared;
+    const int count = (limit > 0) ? std::min(limit, static_cast<int>(items.size()))
+                                  : static_cast<int>(items.size());
+    for (int i = 0; i < count; ++i) {
+        const BsrItem& item = items[static_cast<std::size_t>(i)];
+        const RGBImage rgb = readJpeg(item.imagePath);
+        const GrayImage gray = toGrayscale(rgb);
+        const GroundTruth votes = readBsdsGroundTruth(item.groundTruthPath);
+        if (gray.width != votes.width || gray.height != votes.height)
+            continue;
+
+        ConvergenceImage entry;
+        entry.gray = gray;
+        entry.maps = extractor.compute(gray);
+        entry.annotations = votes.annotations;
+        entry.tau = toleranceFor(config, gray.width, gray.height);
+        entry.name = fs::path(item.imagePath).filename().string();
+        prepared.push_back(std::move(entry));
+    }
+    return prepared;
+}
+
+double globalFtauAtThreshold(const EpochSnapshot& snapshot,
+                           const std::vector<ConvergenceImage>& images,
+                           const ExperimentConfig& config,
+                           double threshold) {
+    if (images.empty()) return 0.0;
+    MatchResult total;
+    for (const ConvergenceImage& image : images) {
+        const GrayImage probability = predictProbability(
+            image.gray, image.maps, static_cast<int>(snapshot.weightsRaw.size()),
+            snapshot.weightsRaw, snapshot.biasRaw);
+        const GrayImage thinned = thinProbability(probability, image.gray, config);
+        const BoundaryMap detected = thresholdProbability(thinned, threshold);
+        bsdsFmeasure(detected, image.annotations, image.tau, config.margin, &total);
+    }
+    const double precision = total.nDetected
+        ? static_cast<double>(total.matchedDetected) / total.nDetected : 0.0;
+    const double recall = total.nTruth
+        ? static_cast<double>(total.matchedTruth) / total.nTruth : 0.0;
+    return (precision + recall > 0.0)
+        ? 2.0 * precision * recall / (precision + recall) : 0.0;
 }
 
 // ---------------------------------------------------------------------------
@@ -206,6 +357,7 @@ TestSummary evaluateBsr(const std::vector<BsrItem>& items,
     TestSummary summary;
     const int count = (limit > 0) ? std::min(limit, static_cast<int>(items.size()))
                                   : static_cast<int>(items.size());
+    extractor.resetOperatorSeconds();
     for (int i = 0; i < count; ++i) {
         const BsrItem& item = items[static_cast<std::size_t>(i)];
         const RGBImage rgb = readJpeg(item.imagePath);
@@ -216,23 +368,49 @@ TestSummary evaluateBsr(const std::vector<BsrItem>& items,
 
         const FeatureMaps maps = extractor.compute(gray);
         const GrayImage probability = predictProbability(gray, maps, model);
-        const GrayImage thinned = nonMaximumSuppression(probability, gray, 1.0);
+        const GrayImage thinned = thinProbability(probability, gray, config);
         const BoundaryMap detected = thresholdProbability(thinned, threshold);
-        const Score score = fmeasure(detected, unionOfVotes(votes), config.tau, config.margin);
+        const double tau = toleranceFor(config, gray.width, gray.height);
+        MatchResult counts;
+        const Score score = bsdsFmeasure(
+            detected, votes.annotations, tau, config.margin, &counts);
+        const Score consensus = consensusFmeasure(
+            detected, unionOfVotes(votes), tau, config.margin);
 
+        summary.nDetected += counts.nDetected;
+        summary.nTruth += counts.nTruth;
+        summary.matchedDetected += counts.matchedDetected;
+        summary.matchedTruth += counts.matchedTruth;
         summary.meanPrecision += score.precision;
         summary.meanRecall += score.recall;
         summary.meanF += score.f;
+        summary.meanConsensusPrecision += consensus.precision;
+        summary.meanConsensusRecall += consensus.recall;
+        summary.meanConsensusF += consensus.f;
         summary.perImageF.push_back(score.f);
+        summary.perImageConsensusF.push_back(consensus.f);
         summary.imageNames.push_back(fs::path(item.imagePath).filename().string());
         ++summary.nImages;
     }
     if (summary.nImages > 0) {
-        summary.meanPrecision /= summary.nImages;
-        summary.meanRecall /= summary.nImages;
-        summary.meanF /= summary.nImages;
+        const double n = summary.nImages;
+        summary.meanPrecision /= n;
+        summary.meanRecall /= n;
+        summary.meanF /= n;
+        summary.meanConsensusPrecision /= n;
+        summary.meanConsensusRecall /= n;
+        summary.meanConsensusF /= n;
     }
+    summary.globalPrecision = summary.nDetected
+        ? static_cast<double>(summary.matchedDetected) / summary.nDetected : 0.0;
+    summary.globalRecall = summary.nTruth
+        ? static_cast<double>(summary.matchedTruth) / summary.nTruth : 0.0;
+    summary.globalF = (summary.globalPrecision + summary.globalRecall > 0.0)
+        ? 2.0 * summary.globalPrecision * summary.globalRecall
+          / (summary.globalPrecision + summary.globalRecall)
+        : 0.0;
     summary.seconds = secondsSince(start);
+    summary.operatorSeconds = extractor.operatorSeconds();
     return summary;
 }
 
@@ -247,49 +425,144 @@ BoundaryMap nyuLabelBoundaries(const std::vector<std::uint16_t>& labels, int wid
                 map.at(x, y) = 1;
         }
     }
-    return dilateDisk(map, 1.0);
+    return map;
 }
 
-TestSummary evaluateNyu(const std::string& nyuPath,
-                        const FeatureExtractor& extractor,
-                        const TrainResult& model,
-                        double threshold,
-                        const ExperimentConfig& config,
-                        int limit) {
+// Discontinuites de profondeur : norme du gradient central, seuil en metres
+// par pixel, puis suppression des non-maxima pour obtenir une carte fine.
+BoundaryMap nyuDepthBoundaries(const std::vector<float>& depth, int width, int height,
+                               double threshold) {
+    GrayImage magnitude(width, height, 0.0f);
+    GrayImage gx(width, height, 0.0f);
+    GrayImage gy(width, height, 0.0f);
+    for (int y = 1; y < height - 1; ++y) {
+        for (int x = 1; x < width - 1; ++x) {
+            const float centre = depth[static_cast<std::size_t>(y) * width + x];
+            if (!(centre > 0.0f) || centre > 20.0f) continue;
+            const float left = depth[static_cast<std::size_t>(y) * width + x - 1];
+            const float right = depth[static_cast<std::size_t>(y) * width + x + 1];
+            const float up = depth[static_cast<std::size_t>(y - 1) * width + x];
+            const float down = depth[static_cast<std::size_t>(y + 1) * width + x];
+            if (!(left > 0.0f) || !(right > 0.0f) || !(up > 0.0f) || !(down > 0.0f))
+                continue;
+            const float dx = 0.5f * (right - left);
+            const float dy = 0.5f * (down - up);
+            gx.at(x, y) = dx;
+            gy.at(x, y) = dy;
+            magnitude.at(x, y) = std::sqrt(dx * dx + dy * dy);
+        }
+    }
+
+    BoundaryMap map(width, height, 0);
+    for (int y = 1; y < height - 1; ++y) {
+        for (int x = 1; x < width - 1; ++x) {
+            const float value = magnitude.at(x, y);
+            if (value < static_cast<float>(threshold)) continue;
+            double angle = std::atan2(static_cast<double>(gy.at(x, y)),
+                                      static_cast<double>(gx.at(x, y))) * 180.0 / M_PI;
+            if (angle < 0.0) angle += 180.0;
+            int dx = 1, dy = 0;
+            if (angle >= 22.5 && angle < 67.5) { dx = 1; dy = 1; }
+            else if (angle >= 67.5 && angle < 112.5) { dx = 0; dy = 1; }
+            else if (angle >= 112.5 && angle < 157.5) { dx = -1; dy = 1; }
+            const float forward = magnitude.at(x + dx, y + dy);
+            const float backward = magnitude.at(x - dx, y - dy);
+            if (value >= forward && value > backward) map.at(x, y) = 1;
+        }
+    }
+    return map;
+}
+
+struct NyuSummary {
+    TestSummary depth;
+    TestSummary labels;
+};
+
+NyuSummary evaluateNyu(const std::string& nyuPath,
+                       const FeatureExtractor& extractor,
+                       const TrainResult& model,
+                       double threshold,
+                       const ExperimentConfig& config,
+                       int limit) {
     const auto start = Clock::now();
-    TestSummary summary;
+    NyuSummary result;
     NyuReader reader(nyuPath);
     const int count = (limit > 0) ? std::min(limit, reader.count()) : reader.count();
+    extractor.resetOperatorSeconds();
     for (int i = 0; i < count; ++i) {
-        // Echantillonnage regulier sur tout le fichier pour eviter un biais
-        // lie a l'ordre des scenes.
         const int index = (count == reader.count())
             ? i
             : static_cast<int>((static_cast<long long>(i) * reader.count()) / count);
         const RGBImage rgb = reader.readImage(index);
         const GrayImage gray = toGrayscale(rgb);
         const std::vector<std::uint16_t> labels = reader.readLabels(index);
-        const BoundaryMap truth = nyuLabelBoundaries(labels, gray.width, gray.height);
+        const std::vector<float> depth = reader.readDepth(index);
+        const BoundaryMap depthTruth = nyuDepthBoundaries(
+            depth, gray.width, gray.height, config.nyuDepthThreshold);
+        const BoundaryMap labelTruth = nyuLabelBoundaries(labels, gray.width, gray.height);
+
         const FeatureMaps maps = extractor.compute(gray);
         const GrayImage probability = predictProbability(gray, maps, model);
-        const GrayImage thinned = nonMaximumSuppression(probability, gray, 1.0);
+        const GrayImage thinned = thinProbability(probability, gray, config);
         const BoundaryMap detected = thresholdProbability(thinned, threshold);
-        const Score score = fmeasure(detected, truth, config.tau, config.margin);
+        const double tau = toleranceFor(config, gray.width, gray.height);
 
-        summary.meanPrecision += score.precision;
-        summary.meanRecall += score.recall;
-        summary.meanF += score.f;
-        summary.perImageF.push_back(score.f);
-        summary.imageNames.push_back("nyu_" + std::to_string(index));
-        ++summary.nImages;
+        MatchResult depthCounts;
+        MatchResult labelCounts;
+        const Score depthScore = bsdsFmeasure(
+            detected, std::vector<BoundaryMap>{depthTruth}, tau, config.margin, &depthCounts);
+        const Score labelScore = bsdsFmeasure(
+            detected, std::vector<BoundaryMap>{labelTruth}, tau, config.margin, &labelCounts);
+
+        result.depth.nDetected += depthCounts.nDetected;
+        result.depth.nTruth += depthCounts.nTruth;
+        result.depth.matchedDetected += depthCounts.matchedDetected;
+        result.depth.matchedTruth += depthCounts.matchedTruth;
+        result.labels.nDetected += labelCounts.nDetected;
+        result.labels.nTruth += labelCounts.nTruth;
+        result.labels.matchedDetected += labelCounts.matchedDetected;
+        result.labels.matchedTruth += labelCounts.matchedTruth;
+        result.depth.meanPrecision += depthScore.precision;
+        result.depth.meanRecall += depthScore.recall;
+        result.depth.meanF += depthScore.f;
+        result.depth.perImageF.push_back(depthScore.f);
+        result.depth.imageNames.push_back("nyu_" + std::to_string(index));
+
+        result.labels.meanPrecision += labelScore.precision;
+        result.labels.meanRecall += labelScore.recall;
+        result.labels.meanF += labelScore.f;
+        result.labels.perImageF.push_back(labelScore.f);
+        result.labels.imageNames.push_back("nyu_" + std::to_string(index));
+        ++result.depth.nImages;
+        ++result.labels.nImages;
     }
-    if (summary.nImages > 0) {
-        summary.meanPrecision /= summary.nImages;
-        summary.meanRecall /= summary.nImages;
-        summary.meanF /= summary.nImages;
+    if (result.depth.nImages > 0) {
+        const double n = result.depth.nImages;
+        result.depth.meanPrecision /= n;
+        result.depth.meanRecall /= n;
+        result.depth.meanF /= n;
+        result.labels.meanPrecision /= n;
+        result.labels.meanRecall /= n;
+        result.labels.meanF /= n;
     }
-    summary.seconds = secondsSince(start);
-    return summary;
+    auto finishGlobal = [](TestSummary& summary) {
+        summary.globalPrecision = summary.nDetected
+            ? static_cast<double>(summary.matchedDetected) / summary.nDetected : 0.0;
+        summary.globalRecall = summary.nTruth
+            ? static_cast<double>(summary.matchedTruth) / summary.nTruth : 0.0;
+        summary.globalF = (summary.globalPrecision + summary.globalRecall > 0.0)
+            ? 2.0 * summary.globalPrecision * summary.globalRecall
+              / (summary.globalPrecision + summary.globalRecall)
+            : 0.0;
+    };
+    finishGlobal(result.depth);
+    finishGlobal(result.labels);
+    const double seconds = secondsSince(start);
+    result.depth.seconds = seconds;
+    result.labels.seconds = seconds;
+    result.depth.operatorSeconds = extractor.operatorSeconds();
+    result.labels.operatorSeconds = extractor.operatorSeconds();
+    return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -298,14 +571,17 @@ TestSummary evaluateNyu(const std::string& nyuPath,
 
 void bootstrapDelta(const std::vector<double>& tropical,
                     const std::vector<double>& sobel,
-                    double& meanDelta, double& lo, double& hi, int& wins, int& ties) {
+                    double& meanDelta, double& lo, double& hi,
+                    double& effectSize, int& wins, int& ties) {
     const std::size_t n = std::min(tropical.size(), sobel.size());
     meanDelta = 0.0;
     lo = hi = 0.0;
+    effectSize = 0.0;
     wins = ties = 0;
     if (n == 0) return;
 
     std::vector<double> differences(n);
+    double sumSquares = 0.0;
     for (std::size_t i = 0; i < n; ++i) {
         differences[i] = tropical[i] - sobel[i];
         meanDelta += differences[i];
@@ -313,19 +589,23 @@ void bootstrapDelta(const std::vector<double>& tropical,
         else if (std::fabs(differences[i]) <= 1e-12) ++ties;
     }
     meanDelta /= n;
+    for (double difference : differences)
+        sumSquares += (difference - meanDelta) * (difference - meanDelta);
+    const double sd = (n > 1) ? std::sqrt(sumSquares / (n - 1)) : 0.0;
+    effectSize = (sd > 1e-12) ? meanDelta / sd : 0.0;
 
     std::mt19937 rng(7);
     std::uniform_int_distribution<std::size_t> pick(0, n - 1);
     std::vector<double> means;
-    means.reserve(2000);
-    for (int b = 0; b < 2000; ++b) {
+    means.reserve(10000);
+    for (int b = 0; b < 10000; ++b) {
         double sum = 0.0;
         for (std::size_t i = 0; i < n; ++i) sum += differences[pick(rng)];
         means.push_back(sum / n);
     }
     std::sort(means.begin(), means.end());
-    lo = means[50];
-    hi = means[1949];
+    lo = means[250];
+    hi = means[9749];
 }
 
 double meanOf(const std::vector<double>& values) {
@@ -368,38 +648,46 @@ void runExperiment(const ExperimentConfig& config) {
 
     std::ofstream valCsv(fs::path(config.outDir) / "learning_curve_val.csv");
     valCsv << "operator,seed,train_images,n_samples,best_epoch,epochs_to_90,epochs_to_95,"
-              "epochs_to_99,epochs_to_min_loss,epochs_to_loss_95,train_seconds,threshold,"
-              "val_pixel_precision,val_pixel_recall,val_pixel_f1,val_auc,val_f1_tau,"
-              "val_precision_tau,val_recall_tau,train_loss\n";
+              "epochs_to_99,epochs_to_auc95,epochs_to_ap95,epochs_to_ftau95,"
+              "epochs_to_min_val_loss,epochs_to_loss_95,train_seconds,threshold,"
+              "val_pixel_precision,val_pixel_recall,val_pixel_f1,val_auc,val_ap,"
+              "val_f1_tau,val_precision_tau,val_recall_tau,val_f1_consensus,train_loss\n";
 
     std::ofstream testCsv(fs::path(config.outDir) / "learning_curve_test.csv");
-    testCsv << "operator,seed,train_images,test_images,mean_precision,mean_recall,mean_f,seconds\n";
+    testCsv << "operator,seed,train_images,test_images,mean_precision,mean_recall,mean_f,"
+               "mean_f_consensus,seconds\n";
 
     std::ofstream convergenceCsv(fs::path(config.outDir) / "convergence.csv");
-    convergenceCsv << "operator,seed,train_images,epoch,train_loss,val_loss,val_f1\n";
+    convergenceCsv << "operator,seed,train_images,epoch,train_loss,val_loss,val_f1,"
+                      "val_auc,val_ap,val_f1_tau_calibrated,val_f1_tau_05\n";
 
     std::ofstream targetCsv(fs::path(config.outDir) / "convergence_targets.csv");
     targetCsv << "operator,seed,train_images,target_val_loss,epoch\n";
 
     std::ofstream finalCsv(fs::path(config.outDir) / "final_test.csv");
-    finalCsv << "operator,seed,images,threshold,mean_precision,mean_recall,mean_f,seconds\n";
+    finalCsv << "operator,seed,images,threshold,mean_precision,mean_recall,mean_f,"
+                "global_precision,global_recall,global_f,"
+                "mean_precision_consensus,mean_recall_consensus,mean_f_consensus,"
+                "seconds,operator_seconds\n";
 
     std::ofstream perImageCsv(fs::path(config.outDir) / "per_image_test.csv");
-    perImageCsv << "operator,seed,image,f1\n";
+    perImageCsv << "operator,seed,image,f1,f1_consensus\n";
 
     std::ofstream nyuCsv(fs::path(config.outDir) / "nyu_ood.csv");
-    nyuCsv << "operator,seed,images,threshold,mean_precision,mean_recall,mean_f,seconds\n";
+    nyuCsv << "operator,seed,truth,images,threshold,mean_precision,mean_recall,mean_f,"
+              "global_precision,global_recall,global_f,mean_f_consensus,seconds\n";
 
     std::ofstream seedCsv(fs::path(config.outDir) / "seed_robustness.csv");
     seedCsv << "operator,seed,train_images,epochs_to_90,epochs_to_95,epochs_to_99,"
-               "epochs_to_loss_95,train_seconds,threshold,test_images,mean_precision,"
-               "mean_recall,mean_f\n";
+               "epochs_to_auc95,epochs_to_ap95,epochs_to_loss_95,train_seconds,threshold,"
+               "test_images,mean_precision,mean_recall,mean_f\n";
 
     std::ofstream costCsv(fs::path(config.outDir) / "cost.csv");
-    costCsv << "operator,stage,images,seconds,seconds_per_image\n";
+    costCsv << "operator,stage,images,seconds,seconds_per_image,operator_seconds,"
+               "operator_seconds_per_image\n";
 
     std::ofstream thresholdCsv(fs::path(config.outDir) / "threshold_curve.csv");
-    thresholdCsv << "operator,seed,train_images,threshold,mean_f\n";
+    thresholdCsv << "operator,seed,train_images,threshold,mean_f,mean_f_consensus,global_f\n";
 
     // Resultats conserves pour le resume final.
     TestSummary finalSobel, finalTropical;
@@ -408,27 +696,40 @@ void runExperiment(const ExperimentConfig& config) {
     std::vector<double> seedF1Sobel, seedF1Tropical;
     std::vector<std::vector<double>> seedPerImageSobel, seedPerImageTropical;
     std::vector<std::vector<std::vector<double>>> allSeedImages(2);  // 0=Sobel, 1=Tropical
-    struct CurvePoint { int images; double f; };
+    struct CurvePoint { int images; double f; double consensus; };
     std::vector<CurvePoint> curveSobel, curveTropical;
     struct ConvergenceSummary {
-        int e90 = 0, e95 = 0, e99 = 0, eLoss95 = 0;
+        int e90 = 0, e95 = 0, e99 = 0, eAuc95 = 0, eAp95 = 0, eFtau95 = 0;
+        int eLoss95 = 0, eMinValLoss = 0;
         int targetEpochs[6] = {0, 0, 0, 0, 0, 0};
         double minValLoss = 0.0;
         double trainLoss = 0.0, seconds = 0.0;
     };
     ConvergenceSummary convSobel, convTropical;
+    struct CostSummary {
+        double poolSeconds = 0.0, poolOperatorSeconds = 0.0;
+        double valSeconds = 0.0, valOperatorSeconds = 0.0;
+        double testSeconds = 0.0, testOperatorSeconds = 0.0;
+        int testImages = 0;
+    };
+    CostSummary costSobel, costTropical;
+    int effectiveMargin = 0;
 
     for (Operator op : {Operator::Sobel, Operator::Tropical}) {
         const std::string opName = operatorName(op);
-        std::cout << "\n=== Operateur " << opName << " ===\n";
+        std::cout << "\n=== Operateur " << opName;
+        if (op == Operator::Tropical) std::cout << " (" << tropicalVariantLabel(config) << ")";
+        else std::cout << " (" << config.sobelSupport << "x" << config.sobelSupport << ")";
+        std::cout << " ===\n";
 
-        FeatureConfig featureConfig;
-        featureConfig.op = op;
-        featureConfig.sigmas = {1.0, 2.0, 4.0};
-        featureConfig.tropicalWeights = weighted7x7Weights();
-        const FeatureExtractor extractor(featureConfig);
+        ExperimentConfig effective = config;
+        const FeatureExtractor extractor(makeFeatureConfig(config, op));
+        effective.margin = extractor.margin();
+        effectiveMargin = extractor.margin();
+        CostSummary& cost = (op == Operator::Sobel) ? costSobel : costTropical;
         std::cout << "Caracteristiques : " << extractor.nFeatures()
-                  << " (marge " << extractor.margin() << " px)\n";
+                  << " (marge " << extractor.margin() << " px, rayon operateur "
+                  << extractor.operatorRadius() << ")\n";
 
         std::cout << "Extraction des caracteristiques d'entrainement (pool)...\n";
         auto start = Clock::now();
@@ -436,10 +737,14 @@ void runExperiment(const ExperimentConfig& config) {
             trainItems, extractor, config.poolPositivesPerImage, config.poolNegativesPerImage,
             config.minVotes, config.negativeMargin, poolSeed, config.verbose);
         const double poolSeconds = secondsSince(start);
+        cost.poolSeconds = poolSeconds;
+        cost.poolOperatorSeconds = pool.operatorSeconds;
         std::cout << "  " << pool.size() << " pixels sur " << pool.nImages()
                   << " images en " << fmt(poolSeconds, 1) << " s\n";
         costCsv << opName << ",train_pool," << pool.nImages() << ',' << fmt(poolSeconds)
-                << ',' << fmt(poolSeconds / std::max(1, pool.nImages()), 4) << '\n';
+                << ',' << fmt(poolSeconds / std::max(1, pool.nImages()), 4)
+                << ',' << fmt(pool.operatorSeconds)
+                << ',' << fmt(pool.operatorSeconds / std::max(1, pool.nImages()), 4) << '\n';
 
         std::cout << "Extraction des caracteristiques de validation...\n";
         start = Clock::now();
@@ -447,10 +752,19 @@ void runExperiment(const ExperimentConfig& config) {
             valItems, extractor, config.positivesPerImage, config.negativesPerImage,
             config.minVotes, config.negativeMargin, poolSeed + 1u, config.verbose);
         const double valSeconds = secondsSince(start);
+        cost.valSeconds = valSeconds;
+        cost.valOperatorSeconds = val.operatorSeconds;
         std::cout << "  " << val.size() << " pixels sur " << val.nImages()
                   << " images en " << fmt(valSeconds, 1) << " s\n";
         costCsv << opName << ",val_pool," << val.nImages() << ',' << fmt(valSeconds)
-                << ',' << fmt(valSeconds / std::max(1, val.nImages()), 4) << '\n';
+                << ',' << fmt(valSeconds / std::max(1, val.nImages()), 4)
+                << ',' << fmt(val.operatorSeconds)
+                << ',' << fmt(val.operatorSeconds / std::max(1, val.nImages()), 4) << '\n';
+
+        // Images de convergence : sous-ensemble fixe, disjoint des images de
+        // calibration du seuil.
+        const std::vector<ConvergenceImage> convergenceImages =
+            prepareConvergenceImages(valItems, extractor, config.convergenceImages, effective);
 
         // Modele principal : graine 0, courbe d'apprentissage complete.
         const std::uint32_t mainSeed = config.seeds.empty() ? 12345u : config.seeds.front();
@@ -467,6 +781,7 @@ void runExperiment(const ExperimentConfig& config) {
             const int nSamples = trainPool.offsets[static_cast<std::size_t>(nImages)];
             if (nSamples < 100) continue;
 
+            const bool isFullModel = (requested == config.trainSizes.back());
             std::cout << "  entrainement " << nImages << " images ("
                       << nSamples << " pixels)...\n";
             LogisticConfig logistic;
@@ -476,90 +791,142 @@ void runExperiment(const ExperimentConfig& config) {
             logistic.l2 = config.l2;
             logistic.patience = 0;
             logistic.verbose = config.verbose;
+            logistic.recordSnapshots = isFullModel;
 
             LogisticRegression regression;
             TrainResult model = regression.fit(
                 trainPool.X.data(), trainPool.y.data(), nSamples, trainPool.nFeatures,
                 val.X.data(), val.y.data(), val.size(), logistic);
 
-            const Convergence convergence = convergenceOf(model);
             const SampleScore sampleScore = scoreSample(model, val);
 
             start = Clock::now();
             const std::vector<PreparedImage> prepared = prepareValidationImages(
-                valItems, extractor, model, config.thresholdImages, config);
-            std::vector<std::pair<double, double>> sweep;
-            const ThresholdChoice threshold = chooseThreshold(prepared, config, &sweep);
+                valItems, extractor, model, config.thresholdImages,
+                config.convergenceImages, effective);
+            std::vector<ThresholdPoint> sweep;
+            const ThresholdChoice threshold = chooseThreshold(prepared, effective, &sweep);
             const double thresholdSeconds = secondsSince(start);
 
-            if (requested == config.trainSizes.back()) {
-                for (const auto& entry : sweep)
+            // Trajectoire F_BSDS sur les images de convergence. Le critere de
+            // convergence pre-specifie utilise le seuil fixe 0,5 ; le seuil
+            // calibre une seule fois sur d'autres images sert de sensibilite
+            // (jamais reoptimise par epoque).
+            std::vector<std::pair<int, double>> ftauCalibratedHistory;
+            std::vector<std::pair<int, double>> ftauHistory;
+            if (isFullModel) {
+                for (const EpochSnapshot& snapshot : model.snapshots) {
+                    ftauCalibratedHistory.emplace_back(
+                        snapshot.epoch,
+                        globalFtauAtThreshold(snapshot, convergenceImages, effective,
+                                            threshold.threshold));
+                    ftauHistory.emplace_back(
+                        snapshot.epoch,
+                        globalFtauAtThreshold(snapshot, convergenceImages, effective, 0.5));
+                }
+            }
+
+            const Convergence convergence = convergenceOf(model, ftauHistory);
+
+            if (isFullModel) {
+                for (const ThresholdPoint& entry : sweep)
                     thresholdCsv << opName << ',' << mainSeed << ',' << nImages << ','
-                                 << fmt(entry.first, 2) << ',' << fmt(entry.second, 6) << '\n';
+                                 << fmt(entry.threshold, 2) << ',' << fmt(entry.meanF, 6)
+                                 << ',' << fmt(entry.meanConsensusF, 6) << ','
+                                 << fmt(entry.globalF, 6) << '\n';
             }
 
             valCsv << opName << ',' << mainSeed << ',' << nImages << ',' << nSamples << ','
-                   << model.bestEpoch << ',' << convergence.epochsTo90 << ','
-                   << convergence.epochsTo95 << ',' << convergence.epochsTo99 << ','
-                   << convergence.epochsToMinLoss << ',' << convergence.epochsToLoss95 << ','
+                   << model.bestEpoch << ',' << convergence.e90 << ','
+                   << convergence.e95 << ',' << convergence.e99 << ','
+                   << convergence.eAuc95 << ',' << convergence.eAp95 << ','
+                   << convergence.eFtau95 << ',' << convergence.eMinValLoss << ','
+                   << convergence.eLoss95 << ','
                    << fmt(model.trainSeconds) << ',' << fmt(threshold.threshold) << ','
                    << fmt(sampleScore.precision) << ',' << fmt(sampleScore.recall) << ','
                    << fmt(sampleScore.f1) << ',' << fmt(sampleScore.auc) << ','
-                   << fmt(threshold.f1) << ',' << fmt(threshold.precision) << ','
-                   << fmt(threshold.recall) << ',' << fmt(model.finalTrainLoss, 6) << '\n';
+                   << fmt(sampleScore.ap) << ',' << fmt(threshold.f1) << ','
+                   << fmt(threshold.precision) << ',' << fmt(threshold.recall) << ','
+                   << fmt(threshold.consensusF1) << ','
+                   << fmt(model.finalTrainLoss, 6) << '\n';
 
-            for (const EpochRecord& record : model.history)
-                convergenceCsv << opName << ',' << mainSeed << ',' << nImages << ','
-                               << record.epoch << ',' << fmt(record.trainLoss, 6) << ','
-                               << fmt(record.valLoss, 6) << ',' << fmt(record.valF1, 6) << '\n';
+            // Trajectoire detaillee : seulement pour le modele plein, seul modele
+            // dont les snapshots sont enregistres. Les autres tailles n'ont pas
+            // de F_BSDS par epoque ; ne pas ecrire de lignes a zero trompeuses.
+            if (isFullModel) {
+                std::map<int, double> ftauByEpoch;
+                std::map<int, double> ftau05ByEpoch;
+                for (const auto& entry : ftauCalibratedHistory) ftauByEpoch[entry.first] = entry.second;
+                for (const auto& entry : ftauHistory) ftau05ByEpoch[entry.first] = entry.second;
+                for (const EpochRecord& record : model.history) {
+                    const auto it = ftauByEpoch.find(record.epoch);
+                    const auto it05 = ftau05ByEpoch.find(record.epoch);
+                    convergenceCsv << opName << ',' << mainSeed << ',' << nImages << ','
+                                   << record.epoch << ',' << fmt(record.trainLoss, 6) << ','
+                                   << fmt(record.valLoss, 6) << ',' << fmt(record.valF1, 6) << ','
+                                   << fmt(record.valAuc, 6) << ',' << fmt(record.valAp, 6) << ','
+                                   << (it == ftauByEpoch.end() ? "" : fmt(it->second, 6))
+                                   << ',' << (it05 == ftau05ByEpoch.end() ? "" : fmt(it05->second, 6))
+                                   << '\n';
+                }
+            }
 
             for (double target : {0.60, 0.55, 0.50, 0.47, 0.45, 0.44}) {
-                int reached = 0;
-                for (const EpochRecord& record : model.history) {
-                    if (record.valLoss <= target) { reached = record.epoch; break; }
-                }
                 targetCsv << opName << ',' << mainSeed << ',' << nImages << ','
-                          << fmt(target, 2) << ',' << reached << '\n';
+                          << fmt(target, 2) << ',' << firstEpochAtValLoss(model, target) << '\n';
             }
 
             std::cout << "    bestEpoch=" << model.bestEpoch
-                      << " valF1(pixel)=" << fmt(sampleScore.f1)
-                      << " valF1(tau)=" << fmt(threshold.f1)
+                      << " valF1=" << fmt(sampleScore.f1)
+                      << " valAUC=" << fmt(sampleScore.auc)
+                      << " valAP=" << fmt(sampleScore.ap)
+                      << " Ftau=" << fmt(threshold.f1)
                       << " seuil=" << fmt(threshold.threshold)
-                      << " e95=" << convergence.epochsTo95
-                      << " eLoss95=" << convergence.epochsToLoss95
+                      << " eF1-95=" << convergence.e95
+                      << " eAUC-95=" << convergence.eAuc95
+                      << " eAP-95=" << convergence.eAp95
+                      << " eFtau-95=" << convergence.eFtau95
+                      << " eLoss95=" << convergence.eLoss95
                       << " train=" << fmt(model.trainSeconds, 2) << " s"
                       << " seuil_cal=" << fmt(thresholdSeconds, 2) << " s\n";
 
             if (config.testCurveLimit != 0) {
                 const TestSummary test = evaluateBsr(
-                    testItems, extractor, model, threshold.threshold, config, config.testCurveLimit);
+                    testItems, extractor, model, threshold.threshold, effective,
+                    config.testCurveLimit);
                 testCsv << opName << ',' << mainSeed << ',' << nImages << ',' << test.nImages
                         << ',' << fmt(test.meanPrecision) << ',' << fmt(test.meanRecall) << ','
-                        << fmt(test.meanF) << ',' << fmt(test.seconds) << '\n';
+                        << fmt(test.meanF) << ',' << fmt(test.meanConsensusF) << ','
+                        << fmt(test.seconds) << '\n';
                 std::cout << "    test (" << test.nImages << " images) F=" << fmt(test.meanF)
                           << " P=" << fmt(test.meanPrecision)
-                          << " R=" << fmt(test.meanRecall) << '\n';
+                          << " R=" << fmt(test.meanRecall)
+                          << " F_consensus=" << fmt(test.meanConsensusF) << '\n';
                 (op == Operator::Sobel ? curveSobel : curveTropical)
-                    .push_back({nImages, test.meanF});
+                    .push_back({nImages, test.meanF, test.meanConsensusF});
             }
 
             fullModel = std::move(model);
             fullTrainImages = nImages;
             fullThreshold = threshold.threshold;
 
-            if (requested == config.trainSizes.back()) {
+            if (isFullModel) {
                 ConvergenceSummary summaryRecord;
-                summaryRecord.e90 = convergence.epochsTo90;
-                summaryRecord.e95 = convergence.epochsTo95;
-                summaryRecord.e99 = convergence.epochsTo99;
-                summaryRecord.eLoss95 = convergence.epochsToLoss95;
+                summaryRecord.e90 = convergence.e90;
+                summaryRecord.e95 = convergence.e95;
+                summaryRecord.e99 = convergence.e99;
+                summaryRecord.eAuc95 = convergence.eAuc95;
+                summaryRecord.eAp95 = convergence.eAp95;
+                summaryRecord.eFtau95 = convergence.eFtau95;
+                summaryRecord.eLoss95 = convergence.eLoss95;
+                summaryRecord.eMinValLoss = convergence.eMinValLoss;
                 summaryRecord.trainLoss = fullModel.finalTrainLoss;
-                summaryRecord.minValLoss = convergence.minLoss;
+                summaryRecord.minValLoss = convergence.minValLoss;
                 summaryRecord.seconds = fullModel.trainSeconds;
                 const double targets[6] = {0.60, 0.55, 0.50, 0.47, 0.45, 0.44};
                 for (int t = 0; t < 6; ++t)
-                    summaryRecord.targetEpochs[t] = firstEpochAtValLoss(fullModel, targets[t]);
+                    summaryRecord.targetEpochs[t] =
+                        firstEpochAtValLoss(fullModel, targets[t]);
                 if (op == Operator::Sobel) convSobel = summaryRecord;
                 else convTropical = summaryRecord;
             }
@@ -573,17 +940,30 @@ void runExperiment(const ExperimentConfig& config) {
         // Evaluation finale sur tout le jeu de test.
         std::cout << "Evaluation finale sur le test complet...\n";
         const TestSummary test = evaluateBsr(
-            testItems, extractor, fullModel, fullThreshold, config, config.testFinalLimit);
+            testItems, extractor, fullModel, fullThreshold, effective, config.testFinalLimit);
+        cost.testSeconds = test.seconds;
+        cost.testOperatorSeconds = test.operatorSeconds;
+        cost.testImages = test.nImages;
         finalCsv << opName << ',' << mainSeed << ',' << test.nImages << ','
                  << fmt(fullThreshold) << ',' << fmt(test.meanPrecision) << ','
                  << fmt(test.meanRecall) << ',' << fmt(test.meanF) << ','
-                 << fmt(test.seconds) << '\n';
+                 << fmt(test.globalPrecision) << ',' << fmt(test.globalRecall) << ','
+                 << fmt(test.globalF) << ',' << fmt(test.meanConsensusPrecision) << ','
+                 << fmt(test.meanConsensusRecall) << ','
+                 << fmt(test.meanConsensusF) << ','
+                 << fmt(test.seconds) << ',' << fmt(test.operatorSeconds) << '\n';
         for (std::size_t i = 0; i < test.perImageF.size(); ++i)
             perImageCsv << opName << ',' << mainSeed << ',' << test.imageNames[i] << ','
-                        << fmt(test.perImageF[i], 6) << '\n';
+                        << fmt(test.perImageF[i], 6) << ','
+                        << fmt(test.perImageConsensusF[i], 6) << '\n';
+        costCsv << opName << ",test," << test.nImages << ',' << fmt(test.seconds)
+                << ',' << fmt(test.seconds / std::max(1, test.nImages), 4)
+                << ',' << fmt(test.operatorSeconds)
+                << ',' << fmt(test.operatorSeconds / std::max(1, test.nImages), 4) << '\n';
         std::cout << "  F=" << fmt(test.meanF) << " P=" << fmt(test.meanPrecision)
-                  << " R=" << fmt(test.meanRecall) << " (" << test.nImages << " images, "
-                  << fmt(test.seconds, 1) << " s)\n";
+                  << " R=" << fmt(test.meanRecall) << " (BSDS, " << test.nImages
+                  << " images)\n";
+        std::cout << "  F_consensus=" << fmt(test.meanConsensusF) << " (metrique du pilote)\n";
 
         if (op == Operator::Sobel) {
             finalSobel = test;
@@ -618,27 +998,29 @@ void runExperiment(const ExperimentConfig& config) {
                     seedTrain.X.data(), seedTrain.y.data(), nSamples, seedTrain.nFeatures,
                     val.X.data(), val.y.data(), val.size(), logistic);
             }
-            const Convergence convergence = convergenceOf(model);
+            const Convergence convergence = convergenceOf(model, {});
 
             double seedThreshold = fullThreshold;
             if (k != 0) {
-                start = Clock::now();
                 const std::vector<PreparedImage> prepared = prepareValidationImages(
-                    valItems, extractor, model, config.thresholdImages, config);
-                seedThreshold = chooseThreshold(prepared, config).threshold;
+                    valItems, extractor, model, config.thresholdImages,
+                    config.convergenceImages, effective);
+                seedThreshold = chooseThreshold(prepared, effective).threshold;
             }
 
             const TestSummary seedTest = evaluateBsr(
-                testItems, extractor, model, seedThreshold, config, config.seedTestLimit);
+                testItems, extractor, model, seedThreshold, effective, config.seedTestLimit);
             seedCsv << opName << ',' << seed << ',' << fullTrainImages << ','
-                    << convergence.epochsTo90 << ',' << convergence.epochsTo95 << ','
-                    << convergence.epochsTo99 << ',' << convergence.epochsToLoss95 << ','
+                    << convergence.e90 << ',' << convergence.e95 << ','
+                    << convergence.e99 << ',' << convergence.eAuc95 << ','
+                    << convergence.eAp95 << ',' << convergence.eLoss95 << ','
                     << fmt(model.trainSeconds) << ',' << fmt(seedThreshold) << ','
                     << seedTest.nImages << ',' << fmt(seedTest.meanPrecision) << ','
                     << fmt(seedTest.meanRecall) << ',' << fmt(seedTest.meanF) << '\n';
             std::cout << "    graine " << seed << " : F=" << fmt(seedTest.meanF)
                       << " seuil=" << fmt(seedThreshold)
-                      << " e95=" << convergence.epochsTo95 << '\n';
+                      << " eAUC95=" << convergence.eAuc95
+                      << " eAP95=" << convergence.eAp95 << '\n';
 
             (op == Operator::Sobel ? seedF1Sobel : seedF1Tropical).push_back(seedTest.meanF);
             (op == Operator::Sobel ? seedPerImageSobel : seedPerImageTropical)
@@ -648,20 +1030,36 @@ void runExperiment(const ExperimentConfig& config) {
         if (op == Operator::Sobel) allSeedImages[0] = seedPerImageSobel;
         else allSeedImages[1] = seedPerImageTropical;
 
-        // NYU : transfert hors distribution.
+        // NYU : transfert hors distribution, deux verites terrain.
         if (config.useNyu) {
             if (!fs::exists(config.nyuPath)) {
                 std::cout << "  NYU absent (" << config.nyuPath << "), evaluation ignoree\n";
             } else {
-                std::cout << "Evaluation OOD sur NYU Depth V2 (" << config.nyuLimit << " images)...\n";
-                const TestSummary nyu = evaluateNyu(
-                    config.nyuPath, extractor, fullModel, fullThreshold, config, config.nyuLimit);
-                nyuCsv << opName << ',' << mainSeed << ',' << nyu.nImages << ','
-                       << fmt(fullThreshold) << ',' << fmt(nyu.meanPrecision) << ','
-                       << fmt(nyu.meanRecall) << ',' << fmt(nyu.meanF) << ','
-                       << fmt(nyu.seconds) << '\n';
-                std::cout << "  NYU F=" << fmt(nyu.meanF) << " P=" << fmt(nyu.meanPrecision)
-                          << " R=" << fmt(nyu.meanRecall) << '\n';
+                std::cout << "Evaluation OOD sur NYU Depth V2 (" << config.nyuLimit
+                          << " images, profondeur + labels)...\n";
+                const NyuSummary nyu = evaluateNyu(
+                    config.nyuPath, extractor, fullModel, fullThreshold, effective,
+                    config.nyuLimit);
+                nyuCsv << opName << ',' << mainSeed << ",depth," << nyu.depth.nImages << ','
+                       << fmt(fullThreshold) << ',' << fmt(nyu.depth.meanPrecision) << ','
+                       << fmt(nyu.depth.meanRecall) << ',' << fmt(nyu.depth.meanF) << ','
+                       << fmt(nyu.depth.globalPrecision) << ','
+                       << fmt(nyu.depth.globalRecall) << ','
+                       << fmt(nyu.depth.globalF) << ','
+                       << "0," << fmt(nyu.depth.seconds) << '\n';
+                nyuCsv << opName << ',' << mainSeed << ",labels," << nyu.labels.nImages << ','
+                       << fmt(fullThreshold) << ',' << fmt(nyu.labels.meanPrecision) << ','
+                       << fmt(nyu.labels.meanRecall) << ',' << fmt(nyu.labels.meanF) << ','
+                       << fmt(nyu.labels.globalPrecision) << ','
+                       << fmt(nyu.labels.globalRecall) << ','
+                       << fmt(nyu.labels.globalF) << ','
+                       << "0," << fmt(nyu.labels.seconds) << '\n';
+                std::cout << "  NYU profondeur F=" << fmt(nyu.depth.meanF)
+                          << " P=" << fmt(nyu.depth.meanPrecision)
+                          << " R=" << fmt(nyu.depth.meanRecall) << '\n';
+                std::cout << "  NYU labels     F=" << fmt(nyu.labels.meanF)
+                          << " P=" << fmt(nyu.labels.meanPrecision)
+                          << " R=" << fmt(nyu.labels.meanRecall) << '\n';
             }
         }
     }
@@ -670,70 +1068,138 @@ void runExperiment(const ExperimentConfig& config) {
     // Resume
     // -----------------------------------------------------------------------
 
+    // Configuration effective, pour que le rapport soit regenerable sans
+    // recopier a la main des valeurs de protocole.
+    {
+        std::ofstream configOut(fs::path(config.outDir) / "run_config.csv");
+        configOut << "key,value\n";
+        auto put = [&](const std::string& key, const std::string& value) {
+            configOut << key << ',' << value << '\n';
+        };
+        std::ostringstream sizes;
+        for (std::size_t i = 0; i < config.trainSizes.size(); ++i) {
+            if (i) sizes << ' ';
+            sizes << config.trainSizes[i];
+        }
+        std::ostringstream seeds;
+        for (std::size_t i = 0; i < config.seeds.size(); ++i) {
+            if (i) seeds << ' ';
+            seeds << config.seeds[i];
+        }
+        put("train_sizes", sizes.str());
+        put("positives_per_image", std::to_string(config.positivesPerImage));
+        put("negatives_per_image", std::to_string(config.negativesPerImage));
+        put("min_votes", std::to_string(config.minVotes));
+        put("negative_margin", std::to_string(config.negativeMargin));
+        put("max_epochs", std::to_string(config.maxEpochs));
+        put("eval_every", std::to_string(config.evalEvery));
+        put("learning_rate", fmt(config.learningRate, 4));
+        put("l2", fmt(config.l2, 6));
+        put("threshold_images", std::to_string(config.thresholdImages));
+        put("convergence_images", std::to_string(config.convergenceImages));
+        put("test_curve_limit", std::to_string(config.testCurveLimit));
+        put("test_final_limit", std::to_string(config.testFinalLimit));
+        put("seed_test_limit", std::to_string(config.seedTestLimit));
+        put("nyu_limit", std::to_string(config.nyuLimit));
+        put("seeds", seeds.str());
+        put("tau_scale", fmt(config.tauScale, 6));
+        put("tau_fixed", fmt(config.tau, 6));
+        put("margin", std::to_string(effectiveMargin > 0 ? effectiveMargin : config.margin));
+        put("sobel_support", std::to_string(config.sobelSupport));
+        put("tropical_variant", config.tropicalVariant);
+        put("nms_radius", std::to_string(config.nmsRadius));
+        put("nyu_depth_threshold", fmt(config.nyuDepthThreshold, 4));
+        put("bsr_root", config.bsrRoot);
+        put("nyu_path", config.nyuPath);
+    }
+
     const std::size_t commonSeedSets = std::min(allSeedImages[0].size(), allSeedImages[1].size());
     for (std::size_t k = 0; k < commonSeedSets; ++k) {
-        double delta = 0.0, lo = 0.0, hi = 0.0;
+        double delta = 0.0, lo = 0.0, hi = 0.0, effect = 0.0;
         int wins = 0, ties = 0;
-        bootstrapDelta(allSeedImages[1][k], allSeedImages[0][k], delta, lo, hi, wins, ties);
+        bootstrapDelta(allSeedImages[1][k], allSeedImages[0][k],
+                       delta, lo, hi, effect, wins, ties);
         seedDeltaF.push_back(delta);
     }
 
-    double meanDelta = 0.0, lo = 0.0, hi = 0.0;
+    double meanDelta = 0.0, lo = 0.0, hi = 0.0, effectSize = 0.0;
     int wins = 0, ties = 0;
-    bootstrapDelta(finalTropical.perImageF, finalSobel.perImageF, meanDelta, lo, hi, wins, ties);
+    bootstrapDelta(finalTropical.perImageF, finalSobel.perImageF,
+                   meanDelta, lo, hi, effectSize, wins, ties);
 
     std::ofstream summary(fs::path(config.outDir) / "summary.txt");
     summary << "H3 : impact de l'operateur de contours sur l'apprentissage\n";
     summary << "===========================================================\n\n";
     summary << "Protocole : regression logistique L2 (Adam), memes splits, memes pixels\n";
     summary << "d'entrainement a graine egale, memes hyperparametres. Seul l'operateur de\n";
-    summary << "gradient (Sobel 3x3 vs tropical pondere 7x7) change.\n";
-    summary << "Test : " << finalSobel.nImages << " images BSDS500, tolerance tau="
-            << config.tau << " px, marge=" << config.margin << " px.\n\n";
+    summary << "gradient change : Sobel " << config.sobelSupport << "x" << config.sobelSupport
+            << " vs tropical " << tropicalVariantLabel(config) << ".\n";
+    summary << "Metrique : F_BSDS avec appariement un-a-un, annotation par annotation\n";
+    summary << "(benchmark Berkeley), ";
+    if (config.tau > 0.0)
+        summary << "tau fixe = " << fmt(config.tau, 2) << " px";
+    else
+        summary << "tau = " << fmt(config.tauScale, 4) << " x diagonale de l'image";
+    summary << ", marge = " << effectiveMargin << " px.\n";
+    summary << "Entrainement : positifs = au moins " << config.minVotes
+            << " annotations (le nombre total d'annotations varie selon l'image).\n";
+    summary << "Test : " << finalSobel.nImages << " images BSDS500.\n\n";
 
     summary << "Resultat final (modele entraine sur " << config.trainSizes.back()
             << " images, graine " << config.seeds.front() << ")\n";
     summary << "--------------------------------------------------------------------\n";
     summary << std::left << std::setw(12) << "Operateur"
             << std::right << std::setw(10) << "Seuil"
-            << std::setw(10) << "P" << std::setw(10) << "R" << std::setw(10) << "F1" << "\n";
+            << std::setw(10) << "P_glob" << std::setw(10) << "R_glob"
+            << std::setw(10) << "F_glob" << std::setw(10) << "F_img"
+            << std::setw(12) << "F_cons" << "\n";
     summary << std::left << std::setw(12) << "Sobel"
             << std::right << std::setw(10) << fmt(finalThresholdSobel)
-            << std::setw(10) << fmt(finalSobel.meanPrecision)
-            << std::setw(10) << fmt(finalSobel.meanRecall)
-            << std::setw(10) << fmt(finalSobel.meanF) << "\n";
+            << std::setw(10) << fmt(finalSobel.globalPrecision)
+            << std::setw(10) << fmt(finalSobel.globalRecall)
+            << std::setw(10) << fmt(finalSobel.globalF)
+            << std::setw(10) << fmt(finalSobel.meanF)
+            << std::setw(12) << fmt(finalSobel.meanConsensusF) << "\n";
     summary << std::left << std::setw(12) << "Tropical"
             << std::right << std::setw(10) << fmt(finalThresholdTropical)
-            << std::setw(10) << fmt(finalTropical.meanPrecision)
-            << std::setw(10) << fmt(finalTropical.meanRecall)
-            << std::setw(10) << fmt(finalTropical.meanF) << "\n\n";
+            << std::setw(10) << fmt(finalTropical.globalPrecision)
+            << std::setw(10) << fmt(finalTropical.globalRecall)
+            << std::setw(10) << fmt(finalTropical.globalF)
+            << std::setw(10) << fmt(finalTropical.meanF)
+            << std::setw(12) << fmt(finalTropical.meanConsensusF) << "\n\n";
 
-    summary << "Delta F (tropical - Sobel) = " << fmt(meanDelta)
+    summary << "Delta F_BSDS apparie par image (tropical - Sobel) = " << fmt(meanDelta)
             << " [IC 95% bootstrap : " << fmt(lo) << " ; " << fmt(hi) << "]\n";
-    summary << "Images ou tropical > Sobel : " << wins << " / "
+    summary << "Taille d'effet d_z = " << fmt(effectSize)
+            << " ; images ou tropical > Sobel : " << wins << " / "
             << finalSobel.perImageF.size() << " (egalites : " << ties << ")\n\n";
 
     summary << "Convergence (modele plein, graine " << config.seeds.front() << ")\n";
-    summary << "Vitesse = premiere epoque ou la perte de validation atteint la cible.\n";
-    summary << "-------------------------------------------------------------\n";
+    summary << "Metriques de tache : e95 = premiere epoque a 95 % du meilleur score.\n";
+    summary << "---------------------------------------------------------------------\n";
     summary << std::left << std::setw(12) << "Operateur"
-            << std::right << std::setw(10) << "<=0.50"
-            << std::setw(10) << "<=0.47"
-            << std::setw(10) << "<=0.45"
-            << std::setw(10) << "<=0.44"
-            << std::setw(14) << "perte val min" << "\n";
-    const int targetIndex[4] = {2, 3, 4, 5};
-    summary << std::left << std::setw(12) << "Sobel";
-    for (int i = 0; i < 4; ++i) summary << std::right << std::setw(10) << convSobel.targetEpochs[targetIndex[i]];
-    summary << std::setw(14) << fmt(convSobel.minValLoss, 5) << "\n";
-    summary << std::left << std::setw(12) << "Tropical";
-    for (int i = 0; i < 4; ++i) summary << std::right << std::setw(10) << convTropical.targetEpochs[targetIndex[i]];
-    summary << std::setw(14) << fmt(convTropical.minValLoss, 5) << "\n";
-    summary << "\n(reperes absolus de perte de validation ; 0 = cible non atteinte)\n";
-    summary << "e95 de la baisse de perte : Sobel=" << convSobel.eLoss95
-            << ", Tropical=" << convTropical.eLoss95 << " epoques\n\n";
+            << std::right << std::setw(10) << "F1-95"
+            << std::setw(10) << "AUC-95" << std::setw(10) << "AP-95"
+            << std::setw(10) << "Ftau-95" << std::setw(12) << "loss-95"
+            << std::setw(12) << "min loss" << "\n";
+    summary << std::left << std::setw(12) << "Sobel"
+            << std::right << std::setw(10) << convSobel.e95
+            << std::setw(10) << convSobel.eAuc95
+            << std::setw(10) << convSobel.eAp95
+            << std::setw(10) << convSobel.eFtau95
+            << std::setw(12) << convSobel.eLoss95
+            << std::setw(12) << fmt(convSobel.minValLoss, 5) << "\n";
+    summary << std::left << std::setw(12) << "Tropical"
+            << std::right << std::setw(10) << convTropical.e95
+            << std::setw(10) << convTropical.eAuc95
+            << std::setw(10) << convTropical.eAp95
+            << std::setw(10) << convTropical.eFtau95
+            << std::setw(12) << convTropical.eLoss95
+            << std::setw(12) << fmt(convTropical.minValLoss, 5) << "\n";
+    summary << "\n(0 = cible non atteinte ; la perte de validation n'est pas\n";
+    summary << "commensurable entre operateurs et reste secondaire.)\n\n";
 
-    summary << "Courbe d'apprentissage (F_tau sur " << config.testCurveLimit
+    summary << "Courbe d'apprentissage (F_BSDS sur " << config.testCurveLimit
             << " images de test)\n";
     summary << "-------------------------------------------------------------\n";
     summary << std::left << std::setw(10) << "Images"
@@ -762,29 +1228,58 @@ void runExperiment(const ExperimentConfig& config) {
     }
     summary << "\n\n";
 
+    summary << "Cout (extraction)\n";
+    summary << "-------------------------------------------------------------\n";
+    summary << "Le cout 'operateur' isole le gradient ; le cout total inclut lecture\n";
+    summary << "JPEG/MAT, echantillonnage, flou et statistiques.\n\n";
+    summary << std::left << std::setw(12) << "Operateur"
+            << std::right << std::setw(12) << "Pool (s)"
+            << std::setw(14) << "Operateur (s)"
+            << std::setw(16) << "Test total/img"
+            << std::setw(18) << "Test operateur/img" << "\n";
+    auto writeCostRow = [&](const char* name, const CostSummary& cost) {
+        const double perImage = cost.testImages > 0
+            ? cost.testSeconds / cost.testImages : 0.0;
+        const double operatorPerImage = cost.testImages > 0
+            ? cost.testOperatorSeconds / cost.testImages : 0.0;
+        summary << std::left << std::setw(12) << name
+                << std::right << std::setw(12) << fmt(cost.poolSeconds, 1)
+                << std::setw(14) << fmt(cost.poolOperatorSeconds, 2)
+                << std::setw(16) << fmt(perImage, 4)
+                << std::setw(18) << fmt(operatorPerImage, 4) << "\n";
+    };
+    writeCostRow("Sobel", costSobel);
+    writeCostRow("Tropical", costTropical);
+    summary << "\n";
+
     summary << "Fichiers detailles :\n";
-    summary << "  learning_curve_val.csv   : F1 pixel et F_tau de validation\n";
+    summary << "  learning_curve_val.csv   : metriques pixel et F_tau de validation\n";
     summary << "  learning_curve_test.csv  : F_tau de test vs nombre d'images\n";
-    summary << "  convergence.csv          : perte et F1 par epoque\n";
+    summary << "  convergence.csv          : perte, F1, AUC, AP, F_tau par epoque\n";
     summary << "  final_test.csv           : resultat final par operateur\n";
-    summary << "  per_image_test.csv       : F1 par image\n";
+    summary << "  per_image_test.csv       : F_BSDS et F_consensus par image\n";
     summary << "  seed_robustness.csv      : trois graines d'entrainement\n";
-    summary << "  nyu_ood.csv              : transfert sur NYU Depth V2\n";
-    summary << "  cost.csv                 : cout d'extraction des caracteristiques\n";
+    summary << "  nyu_ood.csv              : transfert NYU (profondeur + labels)\n";
+    summary << "  cost.csv                 : cout total et cout de l'operateur\n";
     summary << "  threshold_curve.csv      : balayage du seuil de validation\n";
     summary << "  convergence_targets.csv  : epoques pour atteindre des pertes cibles\n";
 
     std::cout << "\n=== RESUME ===\n";
-    std::cout << "Sobel    : F=" << fmt(finalSobel.meanF)
-              << " P=" << fmt(finalSobel.meanPrecision)
-              << " R=" << fmt(finalSobel.meanRecall) << "\n";
-    std::cout << "Tropical : F=" << fmt(finalTropical.meanF)
-              << " P=" << fmt(finalTropical.meanPrecision)
-              << " R=" << fmt(finalTropical.meanRecall) << "\n";
+    std::cout << "Sobel    : F_BSDS(global)=" << fmt(finalSobel.globalF)
+              << " F_img=" << fmt(finalSobel.meanF)
+              << " P=" << fmt(finalSobel.globalPrecision)
+              << " R=" << fmt(finalSobel.globalRecall) << "\n";
+    std::cout << "Tropical : F_BSDS(global)=" << fmt(finalTropical.globalF)
+              << " F_img=" << fmt(finalTropical.meanF)
+              << " P=" << fmt(finalTropical.globalPrecision)
+              << " R=" << fmt(finalTropical.globalRecall) << "\n";
     std::cout << "Delta F = " << fmt(meanDelta)
-              << " [" << fmt(lo) << " ; " << fmt(hi) << "]\n";
-    std::cout << "Convergence e95 : Sobel=" << convSobel.e95
-              << " Tropical=" << convTropical.e95 << "\n";
+              << " [" << fmt(lo) << " ; " << fmt(hi) << "]"
+              << " d_z=" << fmt(effectSize) << "\n";
+    std::cout << "Convergence e95 : F1=" << convSobel.e95 << "/" << convTropical.e95
+              << " AUC=" << convSobel.eAuc95 << "/" << convTropical.eAuc95
+              << " AP=" << convSobel.eAp95 << "/" << convTropical.eAp95
+              << " Ftau=" << convSobel.eFtau95 << "/" << convTropical.eFtau95 << "\n";
     std::cout << "Resultats ecrits dans " << config.outDir << "\n";
 }
 

@@ -24,6 +24,8 @@ struct SampleSet {
     std::vector<std::uint8_t> y;   // 0/1
     std::vector<int> imageIndex;   // image d'origine de chaque ligne
     std::vector<int> offsets;      // offsets[i] = premiere ligne de l'image i
+    // Temps cumule dans l'operateur de gradient pendant la construction.
+    double operatorSeconds = 0.0;
 
     int size() const { return static_cast<int>(y.size()); }
     int nImages() const { return static_cast<int>(offsets.size()) - 1; }

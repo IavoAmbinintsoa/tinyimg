@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <vector>
 
 namespace h3 {
@@ -22,6 +23,60 @@ std::vector<float> gaussianKernel1D(double sigma) {
 
 int kernelRadius(const std::vector<float>& kernel) {
     return static_cast<int>(kernel.size() / 2);
+}
+
+// Lissage triangulaire [1, 2, ..., r+1, ..., 2, 1], somme normalisee a 1.
+std::vector<float> sobelSmoothing(int radius) {
+    std::vector<float> kernel(static_cast<std::size_t>(2 * radius + 1));
+    double sum = 0.0;
+    for (int i = -radius; i <= radius; ++i) {
+        const double v = radius + 1 - std::abs(i);
+        kernel[static_cast<std::size_t>(i + radius)] = static_cast<float>(v);
+        sum += v;
+    }
+    for (float& v : kernel) v = static_cast<float>(v / sum);
+    return kernel;
+}
+
+// Derivee lineaire [-r, ..., -1, 0, 1, ..., r], normalisee pour que la somme
+// des poids positifs vaille 0,5 : un echelon unitaire donne une composante 0,5.
+std::vector<float> sobelDerivative(int radius) {
+    std::vector<float> kernel(static_cast<std::size_t>(2 * radius + 1));
+    double positiveSum = 0.0;
+    for (int i = -radius; i <= radius; ++i) {
+        kernel[static_cast<std::size_t>(i + radius)] = static_cast<float>(i);
+        if (i > 0) positiveSum += i;
+    }
+    for (float& v : kernel) v = static_cast<float>(v / (2.0 * positiveSum));
+    return kernel;
+}
+
+// Convolution 1-D valide : seuls les pixels ou le noyau tient entierement
+// sont calcules, les autres restent a zero.
+GrayImage convolve1D(const GrayImage& image, const std::vector<float>& kernel,
+                     bool horizontal) {
+    const int radius = kernelRadius(kernel);
+    GrayImage result(image.width, image.height, 0.0f);
+    if (horizontal) {
+        for (int y = 0; y < image.height; ++y) {
+            for (int x = radius; x < image.width - radius; ++x) {
+                float sum = 0.0f;
+                for (int k = -radius; k <= radius; ++k)
+                    sum += image.at(x + k, y) * kernel[static_cast<std::size_t>(k + radius)];
+                result.at(x, y) = sum;
+            }
+        }
+    } else {
+        for (int y = radius; y < image.height - radius; ++y) {
+            for (int x = 0; x < image.width; ++x) {
+                float sum = 0.0f;
+                for (int k = -radius; k <= radius; ++k)
+                    sum += image.at(x, y + k) * kernel[static_cast<std::size_t>(k + radius)];
+                result.at(x, y) = sum;
+            }
+        }
+    }
+    return result;
 }
 
 }  // namespace
@@ -50,44 +105,81 @@ GrayImage gaussianBlur(const GrayImage& image, double sigma) {
     return result;
 }
 
-GrayImage sobelMagnitude(const GrayImage& image) {
+void sobelComponents(const GrayImage& image, int radius, GrayImage& gx, GrayImage& gy) {
+    const int r = std::max(1, radius);
+    const std::vector<float> smoothing = sobelSmoothing(r);
+    const std::vector<float> derivative = sobelDerivative(r);
+
+    // gx = derivee horizontale puis lissage vertical ; gy = l'inverse.
+    const GrayImage dx = convolve1D(image, derivative, true);
+    gx = convolve1D(dx, smoothing, false);
+    const GrayImage dy = convolve1D(image, derivative, false);
+    gy = convolve1D(dy, smoothing, true);
+}
+
+GrayImage sobelMagnitude(const GrayImage& image, int radius) {
+    GrayImage gx, gy;
+    sobelComponents(image, radius, gx, gy);
     GrayImage result(image.width, image.height, 0.0f);
-    for (int y = 1; y < image.height - 1; ++y) {
-        for (int x = 1; x < image.width - 1; ++x) {
-            const float gx =
-                -image.at(x - 1, y - 1) + image.at(x + 1, y - 1)
-                - 2.0f * image.at(x - 1, y) + 2.0f * image.at(x + 1, y)
-                - image.at(x - 1, y + 1) + image.at(x + 1, y + 1);
-            const float gy =
-                -image.at(x - 1, y - 1) - 2.0f * image.at(x, y - 1) - image.at(x + 1, y - 1)
-                + image.at(x - 1, y + 1) + 2.0f * image.at(x, y + 1) + image.at(x + 1, y + 1);
-            result.at(x, y) = std::sqrt(gx * gx + gy * gy) / 8.0f;
-        }
-    }
+    for (std::size_t k = 0; k < result.data.size(); ++k)
+        result.data[k] = std::sqrt(gx.data[k] * gx.data[k] + gy.data[k] * gy.data[k]);
     return result;
 }
 
 GrayImage tropicalGradient(const GrayImage& image, const TropicalWeights& u) {
-    GrayImage result(image.width, image.height, 0.0f);
-    constexpr int r = 3;
+    // Le noyau tropical est separable : b(dx,dy) = u(|dx|) + u(|dy|), donc
+    // delta et epsilon se calculent par deux passes 1-D (max puis max, min
+    // puis min). Meme resultat que la boucle 2-D, cout O(r) au lieu de O(r^2).
     constexpr double off = -1e9;
-    for (int y = r; y < image.height - r; ++y) {
-        for (int x = r; x < image.width - r; ++x) {
-            float dilation = -1e18f;
-            float erosion = 1e18f;
-            for (int dy = -r; dy <= r; ++dy) {
-                for (int dx = -r; dx <= r; ++dx) {
-                    const double b = u[static_cast<std::size_t>(std::abs(dx))]
-                                   + u[static_cast<std::size_t>(std::abs(dy))];
-                    if (b <= off) continue;
-                    const float v = image.at(x + dx, y + dy);
-                    dilation = std::max(dilation, static_cast<float>(v + b));
-                    erosion = std::min(erosion, static_cast<float>(v - b));
+    int r = 3;
+    while (r > 0 && u[static_cast<std::size_t>(r)] <= off) --r;
+
+    auto pass1D = [&](const GrayImage& source, bool horizontal, bool dilation) {
+        GrayImage result(source.width, source.height, 0.0f);
+        const float init = dilation ? -1e30f : 1e30f;
+        if (horizontal) {
+            for (int y = 0; y < source.height; ++y) {
+                for (int x = r; x < source.width - r; ++x) {
+                    float best = init;
+                    for (int k = -r; k <= r; ++k) {
+                        const double b = u[static_cast<std::size_t>(std::abs(k))];
+                        if (b <= off) continue;
+                        const float v = source.at(x + k, y);
+                        const float candidate = dilation
+                            ? static_cast<float>(v + b) : static_cast<float>(v - b);
+                        best = dilation ? std::max(best, candidate)
+                                        : std::min(best, candidate);
+                    }
+                    result.at(x, y) = best;
                 }
             }
-            result.at(x, y) = dilation - erosion;
+        } else {
+            for (int y = r; y < source.height - r; ++y) {
+                for (int x = r; x < source.width - r; ++x) {
+                    float best = init;
+                    for (int k = -r; k <= r; ++k) {
+                        const double b = u[static_cast<std::size_t>(std::abs(k))];
+                        if (b <= off) continue;
+                        const float v = source.at(x, y + k);
+                        const float candidate = dilation
+                            ? static_cast<float>(v + b) : static_cast<float>(v - b);
+                        best = dilation ? std::max(best, candidate)
+                                        : std::min(best, candidate);
+                    }
+                    result.at(x, y) = best;
+                }
+            }
         }
-    }
+        return result;
+    };
+
+    const GrayImage dilation = pass1D(pass1D(image, true, true), false, true);
+    const GrayImage erosion = pass1D(pass1D(image, true, false), false, false);
+
+    GrayImage result(image.width, image.height, 0.0f);
+    for (int y = r; y < image.height - r; ++y)
+        for (int x = r; x < image.width - r; ++x)
+            result.at(x, y) = dilation.at(x, y) - erosion.at(x, y);
     return result;
 }
 
@@ -100,7 +192,8 @@ TropicalWeights flat7x7Weights() {
 }
 
 TropicalWeights weighted7x7Weights() {
-    // Poids regles dans H1 sur les images synthetiques (tau = 4,3 px).
+    // Variante ponderee historique du pilote. Elle n'est pas l'operateur
+    // principal du papier : ses poids seront recalibres dans l'artefact.
     return {0.0, -4.0, -1.5, -13.5};
 }
 
@@ -155,6 +248,7 @@ GrayImage boxStd(const GrayImage& image, int r) {
         const float variance = meanSquared.data[k] - mean.data[k] * mean.data[k];
         result.data[k] = std::sqrt(std::max(0.0f, variance));
     }
+
     return result;
 }
 

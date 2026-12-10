@@ -9,11 +9,13 @@ Sobel and Tropical Morphology for Learned Boundary Detection*
 **Type de papier** : étude expérimentale contrôlée / benchmark reproductible. Ce n'est
 pas une nouvelle méthode de détection de contours, ni une revendication d'état de l'art.
 
-**Message clé (à confirmer par l'étude définitive)** : à modèle, caractéristiques,
-pixels d'entraînement et protocole identiques, l'opérateur tropical apporte un gain de
-précision faible mais significatif ; il n'accélère pas l'apprentissage sur des métriques
-de tâche et coûte plus cher. Le choix de l'opérateur est un compromis, pas un avantage
-gratuit.
+**Message clé (run de référence, contrôles 2×2 à exécuter)** : à modèle,
+caractéristiques, pixels d'entraînement et protocole identiques, l'opérateur tropical
+ne domine pas Sobel. Sur la métrique BSDS un-à-un, Sobel garde un petit avantage de
+précision (ΔF = −0,0046) ; le critère de convergence pré-spécifié sature, un critère
+de gain complémentaire est mixte, et le gradient tropical coûte 1,36× plus cher. Le
+signe du petit effet de précision dépend de la métrique (la consensus plusieurs-pour-un
+favorise le tropical). Le choix de l'opérateur est un compromis, pas un avantage gratuit.
 
 ---
 
@@ -23,12 +25,12 @@ gratuit.
 |---|---|
 | Question principale | Un détecteur entraîné sur des réponses tropicales est-il plus précis et/ou plus rapide à converger qu'un détecteur entraîné sur des réponses de Sobel ? |
 | Sous-questions | Précision (F_τ), vitesse de convergence (métriques communes), efficacité en données, coût, robustesse multi-graines, transfert hors distribution |
-| Réponse préliminaire (pilote) | Précision : +0,0035 F_τ [0,0013 ; 0,0058], 128/200 images. Convergence : non mesurable sur métriques de tâche ; la perte de validation descend plus lentement pour le tropical. Coût : ×1,72. |
+| Réponse du run de référence (2026-12-10) | Précision : Sobel devant, ΔF_BSDS = −0,0046 [−0,0086 ; −0,0005], 80/200 images. Convergence : critère pré-spécifié saturé (0/4) ; critère de gain mixte (tropical 3, Sobel 1, égalité 1). Coût du gradient : ×1,36. La consensus du pilote donne +0,0044 et inverse le signe. Contrôles 2×2 à exécuter. |
 | Contribution principale | Décomposition propre des effets « taille de support » et « non-linéarité tropicale » via un plan factoriel 2×2, avec protocole et analyse statistique pré-spécifiés |
 | Public cible | Vision par ordinateur, traitement d'images mathématique, morphologie, apprentissage |
 | Longueur visée | 8 pages + références (conférence) ou article complet (IPOL/JMIV) |
 | Artefact | Code C++ autonome `h3/`, résultats CSV, figures SVG/PDF, release taguée et DOI Zenodo |
-| Statut | Pilote réalisé ; étude définitive à exécuter (voir §3 et §9) |
+| Statut | Run de référence exécuté (3 graines, 200 images de test, tropical plat 7×7) ; contrôles 2×2 (Sobel7, Tropical3) et ablations à exécuter ; manuscrit à rédiger (voir §3, §9 et §14) |
 
 ---
 
@@ -53,11 +55,11 @@ Le papier doit pouvoir être lu et évalué sans connaître H1, H2 ni aucun rapp
 
 | Dépendance dans le pilote | Risque | Action dans l'étude définitive |
 |---|---|---|
-| Poids tropicaux `u = (0, −4, −1,5, −13,5)` réglés antérieurement | Paramètres non justifiés dans H3 ; dépendance directe à H1 | Opérateur tropical **plat 7×7** comme primaire (sans paramètre) ; variante pondérée en ablation, avec calibration synthétique refaite dans H3 (annexe A) |
-| τ = 4,3 px présenté comme « protocole H1 » | Dépendance documentaire | Dériver τ du standard BSDS : τ = 0,0075 × diagonale de l'image (≈ 4,3 px pour 481×321), et le dire explicitement |
-| Direction de NMS empruntée à Sobel pour les deux opérateurs | Choix hérité, potentiellement favorable à Sobel | Justifier par la littérature (NMS de Canny) et ajouter une ablation avec direction dérivée de la réponse tropicale |
-| Caractéristiques 21-D incluant des statistiques 3×3 et 7×7 | Le contexte multi-échelle peut masquer l'effet opérateur | Décrire comme choix du protocole H3 ; ablation « opérateur seul » vs « jeu complet » |
-| Commentaires et README mentionnant H1 | Fuite interne dans l'artefact | Nettoyer les documents de l'artefact papier ; conserver l'historique du pilote séparément |
+| Poids tropicaux `u = (0, −4, −1,5, −13,5)` réglés antérieurement | Paramètres non justifiés dans H3 ; dépendance directe à H1 | Opérateur tropical **plat 7×7** comme primaire (sans paramètre) — fait ; variante pondérée en ablation, avec calibration synthétique refaite en annexe A — à faire |
+| τ = 4,3 px présenté comme « protocole H1 » | Dépendance documentaire | Dériver τ du standard BSDS : τ = 0,0075 × diagonale de l'image (≈ 4,3 px pour 481×321) — fait |
+| Direction de NMS empruntée à Sobel pour les deux opérateurs | Choix hérité, potentiellement favorable à Sobel | Justifier par la littérature (NMS de Canny) — à rédiger ; ablations NMS 7×7 et aucun NMS — faites ; direction tropicale — non implémentée |
+| Caractéristiques 21-D incluant des statistiques 3×3 et 7×7 | Le contexte multi-échelle peut masquer l'effet opérateur | Décrire comme choix du protocole ; ablation « opérateur seul » vs « jeu complet » — à faire |
+| Commentaires et README mentionnant H1 | Fuite interne dans l'artefact | README nettoyé ; vérifier les commentaires de `h3/src` avant soumission |
 
 ### 1.3 Checklist d'indépendance avant soumission
 
@@ -94,10 +96,11 @@ Le papier doit pouvoir être lu et évalué sans connaître H1, H2 ni aucun rapp
 2. **Protocole de convergence honnête.** Mesure de la convergence sur des métriques
    communes aux deux modèles (AUC/AP/F_τ de validation), avec cibles absolues, censure
    et temps réel, au lieu de comparer des pertes non commensurables.
-3. **Étude de cas complète.** Courbe d'apprentissage de 1 à 200 images, 5 graines,
+3. **Étude de cas complète.** Courbe d'apprentissage de 1 à 200 images, 3–5 graines,
    coût d'extraction, transfert NYU, et analyse par image.
-4. **Conclusion nuancée et reproductible.** Un résultat petit mais robuste, avec un
-   artefact complet permettant de régénérer chaque tableau et chaque figure.
+4. **Conclusion nuancée et reproductible.** Un petit effet dont le signe dépend de la
+   métrique et qui n'est pas robuste à toutes les graines, avec un artefact complet
+   permettant de régénérer chaque tableau et chaque figure.
 
 ### 2.3 Ce que le papier ne revendique pas
 
@@ -105,7 +108,8 @@ Le papier doit pouvoir être lu et évalué sans connaître H1, H2 ni aucun rapp
 * Ce n'est pas une étude sur CNN ni sur des architectures profondes.
 * Le résultat n'est pas universel : il vaut pour le modèle linéaire et le jeu de
   caractéristiques considérés.
-* Le gain de précision, même significatif, reste petit ; le papier doit l'assumer.
+* L'effet de précision est petit, son signe dépend de la métrique, et une graine
+  inversée suffit à annuler la conclusion de dominance ; le papier doit l'assumer.
 
 ---
 
@@ -120,11 +124,17 @@ Le papier doit pouvoir être lu et évalué sans connaître H1, H2 ni aucun rapp
 | BSDS500 `test` | test final, jamais utilisé avant | 200 images |
 | NYU Depth V2 | transfert hors distribution | 1 449 images (50–200 utilisées) |
 
-* Positifs : pixel marqué par au moins 3 des 6 annotateurs.
+* Positifs : pixel marqué par au moins 3 annotations humaines (le nombre total
+  d'annotations varie selon l'image).
 * Négatifs : pixel à plus de 3 px de l'union des annotations.
 * Échantillonnage équilibré 400/400 par image ; mêmes pixels pour tous les opérateurs à
   graine égale.
-* Marge de 16 px ignorée sur les bords.
+* Marge de 18 px ignorée sur les bords (rayon de flou maximal 12 + rayon de support 3 +
+  rayon des statistiques 3), identique pour tous les opérateurs.
+
+À l'évaluation, chaque annotation humaine est traitée séparément puis les compteurs
+d'appariement sont agrégés (protocole Berkeley, `boundaryPRfast.m`) ; ce n'est pas une
+vérité consensus et le nombre d'annotations par image intervient dans l'agrégat.
 
 ### 3.2 Opérateurs : plan factoriel 2×2 + ablation
 
@@ -135,14 +145,16 @@ Le plan définitif les exploite :
 |---|---:|---|---|
 | Sobel 3×3 | 3×3 | linéaire (norme du gradient) | référence principale |
 | Tropical plat 3×3 | 3×3 | non linéaire max-plus | isole la non-linéarité à support égal |
-| Sobel 7×7 | 7×7 | linéaire | isole l'effet du support (à implémenter) |
+| Sobel 7×7 | 7×7 | linéaire | isole l'effet du support (implémenté) |
 | Tropical plat 7×7 | 7×7 | non linéaire max-plus | opérateur tropical principal, sans paramètre |
 | Tropical pondéré 7×7 | 7×7 | non linéaire max-plus | ablation de sensibilité aux poids |
 
 Définitions :
 
 ```
-Sobel : G_S = sqrt(gx^2 + gy^2) / 8, noyaux 3x3 classiques.
+Sobel r x r : G_S = sqrt(gx^2 + gy^2) / 8, noyaux separables derives d'une
+              gaussienne; normalisation telle qu'une marche d'amplitude 1
+              produise une reponse de 0,5 sur les deux supports.
 
 Tropical plat : G_T(x) = max_{y in B} I(x+y) - min_{y in B} I(x+y),  B = 7x7 (ou 3x3).
 
@@ -154,11 +166,10 @@ Tropical pondéré :
 ```
 
 * **Sobel 7×7** : dérivée de Gaussienne séparable 7×7 tronquée (σ ≈ 1,5), lissage de
-  somme 1, dérivée normalisée ; à implémenter dans `Filters.cpp` et à documenter
-  précisément.
+  somme 1, dérivée normalisée à 0,5 sur une marche unité, comme Sobel 3×3.
 * Le tropical plat 7×7 est **sans paramètre** : aucun réglage appris ailleurs.
-* La variante pondérée est une ablation ; ses poids sont recalibrés dans H3 sur des
-  images synthétiques (annexe A), pas repris d'un travail antérieur.
+* La variante pondérée est une ablation ; ses poids sont recalibrés sur des images
+  synthétiques (annexe A), pas repris d'un travail antérieur.
 
 ### 3.3 Caractéristiques
 
@@ -182,37 +193,45 @@ Ablation : jeu « opérateur seul » (les 3 cartes de gradient) vs jeu complet.
 * Adam full-batch, lr = 0,02, l'entraînement va jusqu'à 400 époques sans arrêt précoce.
 * Sélection du modèle final : époque de meilleur F1 pixel de validation (seuil 0,5) ;
   l'entraînement n'est pas interrompu pour autant.
-* Régime de convergence : évaluation dense (chaque époque sur les 20 premières, puis
-  toutes les 5) pour mesurer les métriques communes ; même régime pour tous les
-  opérateurs.
-* Graines : 12 345, 777, 2024, 42, 7 (5 graines).
+* Régime de convergence : évaluation toutes les 5 époques (résolution de 5 époques sur
+  les jalons), même régime pour tous les opérateurs.
+* Graines : 12 345, 777, 2024, 42, 7 (5 graines ; 3 dans le run de référence pour
+  rester dans le budget).
 * Aucun réglage d'hyperparamètre par opérateur.
 
 ### 3.5 Calibration du seuil
 
 * Seuil balayé de 0,01 à 0,99 par pas de 0,01 sur 25 images de validation, en maximisant
-  le F_τ moyen (même métrique qu'au test).
-* Seuil figé avant le test.
+  le **F_BSDS global** (compteurs sommés sur les images et les annotations).
+* Les 10 images de validation utilisées pour les trajectoires de convergence sont
+  exclues de la calibration : le seuil est choisi sur des images disjointes.
+* Seuil figé avant le test et pour toutes les époques des trajectoires.
 * Analyse de sensibilité : 10 / 25 / 50 images de calibration ; grille 0,05 vs 0,01.
 
 ### 3.6 Métriques
 
 **Précision** :
 
-* P, R, F_τ = 2PR/(P+R), appariement plusieurs-pour-un, τ = 0,0075 × diagonale
-  (≈ 4,3 px pour BSDS500), marge 16 px.
-* ΔF_τ apparié par image (tropical − Sobel), IC bootstrap 95 % (10 000 tirages),
+* P, R, F_BSDS avec **appariement biparti un-à-un de cardinalité maximale**
+  (Hopcroft–Karp), annotation par annotation puis agrégation des compteurs ;
+  τ = 0,0075 × diagonale (≈ 4,3 px pour BSDS500), marge 18 px.
+* Le coût d'appariement des non-appariés vaut 100 > τ, donc la cardinalité détermine
+  P/R ; l'algorithme reproduit le comportement de `correspondPixels.cc` sans solveur
+  min-cost.
+* ΔF_BSDS apparié par image (tropical − Sobel), IC bootstrap 95 % (10 000 tirages),
   nombre d'images gagnées, taille d'effet d_z.
+* Métrique consensus plusieurs-pour-un du pilote conservée en secondaire, pour
+  mesurer l'effet du changement de métrique et assurer la continuité.
 
 **Convergence (métriques communes)** :
 
-* AUC ROC et AP (average precision) de validation, pixel F1, calculées à chaque
-  évaluation.
-* F_τ de validation sur un sous-ensemble fixe de 10 images, aux mêmes époques, avec
-  un seuil fixé à 0,5 (évite toute fuite de calibration dans la trajectoire) ;
-  en sensibilité seulement, seuil calibré sur un autre sous-ensemble disjoint.
-* Cibles absolues (AUC, AP, F_τ) et « 95 % du meilleur » ; époques et temps réel pour
-  atteindre la cible ; censure à 400 époques.
+* AUC ROC, AP, F1 pixel au seuil 0,5 et F_BSDS de validation au seuil **fixe
+  0,5**, calculés à chaque évaluation.
+* Première époque où 95 % de la meilleure valeur est atteinte, pour chaque métrique ;
+  première époque du minimum de perte de validation.
+* La variante F_BSDS au seuil calibré (choisi une seule fois sur des images de
+  validation disjointes, jamais réoptimisé par époque) est reportée comme analyse de
+  sensibilité (`val_f1_tau_calibrated`).
 * La perte de validation est reportée en secondaire, avec l'avertissement qu'elle n'est
   pas commensurable entre opérateurs (échelles de caractéristiques différentes).
 
@@ -230,17 +249,19 @@ Ablation : jeu « opérateur seul » (les 3 cartes de gradient) vs jeu complet.
 
 ### 3.7 Plan statistique
 
-* **Critère primaire pré-spécifié** : ΔF_τ test, tropical plat 7×7 vs Sobel 3×3,
+* **Critère primaire pré-spécifié** : ΔF_BSDS test, tropical plat 7×7 vs Sobel 3×3,
   graine 12345, bootstrap apparié sur les 200 images. Les autres graines servent à la
   robustesse (moyenne ± écart-type, Δ par graine), pas à choisir le résultat.
 * **Critères secondaires** : autres contrastes du plan 2×2, convergence, courbe
   d'apprentissage, NYU, coût. Correction de Holm–Bonferroni par famille ; les analyses
   non pré-spécifiées sont étiquetées exploratoires.
-* **Puissance** : avec l'écart-type pilote des différences par image (≈ 0,016), 200
-  images donnent une puissance supérieure à 80 % pour Δ = 0,0035 (α = 0,05 bilatéral).
-  Le papier rapporte l'IC et la taille d'effet, pas seulement une p-valeur.
+* **Puissance** : sur le run de référence BSDS un-à-un, l'écart-type des différences
+  par image est ≈ 0,030 (d_z = −0,15 pour Δ = −0,0046, n = 200), soit une erreur-type
+  d'environ 0,0021. L'IC bootstrap est cohérent. Le papier rapporte l'IC et la taille
+  d'effet, pas seulement une p-valeur ; les contrôles 2×2 devront vérifier que la
+  puissance reste suffisante après correction de Holm.
 * **Multi-graines** : moyenne ± écart-type ; le Δ par graine est reporté ; pas de test
-  inférentiel sur 5 graines.
+  inférentiel sur 3–5 graines.
 * **Courbe** : bootstrap sur les images et les graines pour les IC des points et des
   paramètres ajustés.
 
@@ -248,17 +269,18 @@ Ablation : jeu « opérateur seul » (les 3 cartes de gradient) vs jeu complet.
 
 | Run | Opérateurs | Graines | Tailles | Test | Statut |
 |---|---|---|---:|---:|---|
-| Pilote | Sobel3, Tropical7 pondéré | 3 | 1–200 | 50 / 200 | fait |
-| Principal | Sobel3, Tropical7 plat | 5 | 200 | 200 | à faire |
-| Courbe | Sobel3, Tropical7 plat | 3–5 | 1–200 | 200 | à faire |
-| Convergence | Sobel3, Tropical7 plat | 5 | 200 | 200 | à faire |
-| Factoriel | + Tropical3, Sobel7 | 3 | 200 | 200 | à faire |
-| Ablations | pondéré, NMS, features, seuil | 3 | 200 | 200 | à faire |
-| NYU | Sobel3, Tropical7 plat | 1–3 | 200 | 50–200 | à faire |
+| Pilote | Sobel3, Tropical7 pondéré | 3 | 1–200 | 50 / 200 | fait (métrique consensus, non définitif) |
+| Principal | Sobel3, Tropical7 plat | 3 | 200 | 200 | **fait** (run de référence 2026-12-10) |
+| Courbe | Sobel3, Tropical7 plat | 3 | 1–200 | 50 | **fait** (incluse dans le run de référence) |
+| Convergence | Sobel3, Tropical7 plat | 3 | 200 | 200 | **fait** (incluse dans le run de référence) |
+| Factoriel | + Tropical3, Sobel7 | 3 | 200 | 200 | à exécuter ; contrôles câblés (`--sobel-support 7`, `--tropical-variant flat3`) |
+| Ablations | pondéré, NMS (7×7, aucun), features, seuil | 3 | 200 | 200 | câblées ; non exécutées (seul NMS 3×3 est dans le run de référence) |
+| NYU | Sobel3, Tropical7 plat | 1–3 | 200 | 50–200 | **fait** (50 images, 1 graine, 2 vérités) |
 
-Budget estimé : < 3 h CPU, sans GPU, pour l'ensemble des runs (extraction une fois par
-opérateur, entraînements de quelques secondes, évaluations de quelques dizaines de
-secondes par 200 images).
+Budget mesuré : le run de référence complet (8 tailles, 3 graines, 200 images de test,
+25 images de calibration, 50 images NYU) prend environ 25 minutes CPU sans GPU. Le
+balayage de seuil BSDS domine le coût ; les entraînements font quelques secondes par
+modèle. Les contrôles 2×2 ajoutent deux runs de la même taille.
 
 ---
 
@@ -266,49 +288,87 @@ secondes par 200 images).
 
 ### 4.1 Précision (résultat principal)
 
-Tableau : P, R, F_τ, IC bootstrap, images gagnées, d_z, seuil calibré.
+Tableau : P, R, F_BSDS, IC bootstrap, images gagnées, d_z, seuil calibré.
 
-Résultat pilote (à confirmer avec l'opérateur plat) :
+Résultat du **run de référence** (métrique BSDS un-à-un, tropical plat 7×7, graine
+12345, 200 images de test) :
 
-* Sobel3 : F_τ = 0,6588 ; Tropical7 pondéré : F_τ = 0,6623.
-* ΔF_τ = +0,0035 [0,0013 ; 0,0058] ; 128/200 images ; +0,53 % relatif.
-* Graines : Δ = 0,0045 / 0,0030 / 0,0030 (moyenne 0,0035 ± 0,0009).
+* Sobel3 : seuil 0,84 ; P = 0,4163 ; R = 0,5239 ; F_BSDS global = 0,4640 ;
+  F moyen/image = 0,4508.
+* Tropical7 plat : seuil 0,72 ; P = 0,3848 ; R = 0,5519 ; F global = 0,4534 ;
+  F moyen/image = 0,4462.
+* ΔF_BSDS apparié par image = −0,0046 [−0,0086 ; −0,0005] ; d_z = −0,15 ;
+  80 gains / 200 images ; −0,99 % relatif.
+* Métrique consensus secondaire : 0,5840 (Sobel) contre 0,5885 (tropical), soit
+  Δ = +0,0044 : le signe du petit effet dépend de la métrique.
+
+Rappel historique, **non reporté comme résultat principal** : le pilote (consensus
+plusieurs-pour-un, tropical pondéré) donnait +0,0035 [0,0013 ; 0,0058], 128/200
+images. Le changement de métrique et d'opérateur inverse le signe ; c'est précisément
+pourquoi le protocole corrigé remplace ce chiffre.
 
 ### 4.2 Courbe d'apprentissage et efficacité en données
 
 * Figure F_τ vs n (échelle log) avec IC.
 * Ajustement puissance : F∞, a, b par opérateur ; test de différence des paramètres.
-* Constat pilote : pas d'avantage en données à n ≤ 10 (Δ ≈ −0,0001) ; la courbe est
-  bruitée car calculée sur 50 images de test — l'étude définitive utilisera 200 images.
+* Constat du run de référence : pas d'avantage tropical à petite taille
+  (Δ moyen = −0,0075 pour n ≤ 10), et la courbe n'est pas monotone (n = 1 :
+  +0,0089 ; n = 2 : −0,0362 ; n = 25 : +0,0088 ; n = 100 : −0,0097). Elle est
+  calculée sur 50 images de test et reste bruitée ; l'étude définitive doit la
+  recalculer sur 200 images et plusieurs graines avant tout ajustement puissance.
 
 ### 4.3 Convergence
 
-* Courbes AUC/AP/F_τ de validation vs époque (métriques communes).
-* Tableau des époques et temps pour les cibles absolues, avec censure.
-* Constat pilote : les deux modèles saturent le F1 pixel dès l'époque 1 ; les cibles de
-  perte de validation donnent Sobel plus rapide (95 % de la baisse en 110 vs 155
-  époques), mais la perte n'est pas commensurable. L'étude définitive tranche avec
-  AUC/AP/F_τ.
-* Si les métriques communes saturent aussi à l'époque 1 : conclusion « pas de
-  différence mesurable de vitesse ; l'opérateur affecte l'asymptote, pas la vitesse ».
-  C'est un résultat valide et honnête.
+* Courbes AUC/AP/F1 pixel/F_BSDS de validation vs époque (métriques communes,
+  seuil fixe 0,5 ; variante calibrée en sensibilité).
+* Tableau des époques et temps pour les jalons « 95 % du meilleur », avec censure.
+* Constat du run de référence : le critère pré-spécifié « 95 % du maximum » sature.
+  AUC, AP et F_τ@0,5 l'atteignent dès la première évaluation ; le F1 pixel l'atteint
+  à l'époque 5 pour les deux opérateurs (0 critère gagné, 4 égalités), et le F_BSDS
+  au seuil 0,5 culmine tôt puis dérive à la baisse. Ce critère ne peut donc pas,
+  seul, mesurer la vitesse.
+* Critère complémentaire descriptif (95 % du gain entre la première évaluation et le
+  meilleur) : tropical plus tôt sur AUC (285 vs 315), AP (275 vs 300) et F_τ calibré
+  (25 vs 70) ; Sobel plus tôt sur la perte de validation (110 vs 135) ; égalité sur
+  le F1 pixel (30 vs 30). Une seule graine et 10 images de convergence : ces époques
+  sont descriptives et sans IC.
+* Les deux minima de perte tombent à l'époque 400, dernière époque évaluée : ce sont
+  des minima **censurés**, pas des points de convergence ; la perte diminue encore en
+  fin d'entraînement.
+* Conclusion provisoire : pas de différence robuste de vitesse sur les métriques de
+  tâche ; l'opérateur affecte l'asymptote et la dérive du seuil 0,5, pas clairement
+  la vitesse. Le run définitif devra répéter les trajectoires sur plusieurs graines
+  et plus d'images de validation.
 
 ### 4.4 Robustesse multi-graines
 
 * Moyenne ± écart-type du F_τ par opérateur ; Δ par graine ; stabilité du seuil.
-* Tableau des 5 graines ; pas de surinterprétation.
+* Run de référence (3 graines, 100 images de test par graine, seuil propre) :
+  Sobel = 0,4401 ± 0,0046 ; tropical = 0,4394 ± 0,0006.
+  Δ par graine = −0,0032 / −0,0027 / +0,0039 : une graine inverse le signe.
+  Seuils : 0,84 / 0,84 / 0,87 (Sobel) et 0,72 / 0,72 / 0,73 (tropical).
+* Tableau des 5 graines si le budget le permet ; pas de surinterprétation sur 3.
 
 ### 4.5 Coût
 
 * s/image d'extraction ; temps d'entraînement par époque ; temps de calibration ;
   temps d'évaluation de bout en bout.
-* Ratio tropical/Sobel avec IC (mesures répétées).
+* Run de référence, gradient seul au test : 0,0112 s/image (Sobel) contre
+  0,0152 s/image (tropical), soit **×1,36**. Le coût total mesuré séquentiellement
+  (0,1315 contre 0,0893 s/image) n'est pas attribuable à l'opérateur : cache et état
+  CPU diffèrent entre les deux passes.
+* Ratio tropical/Sobel avec IC (mesures répétées) : à refaire en ordre randomisé ou
+  avec répétitions alternées.
 
 ### 4.6 Transfert hors distribution (NYU Depth V2)
 
-* Vérité terrain principale : discontinuités de profondeur (|∇profondeur| > seuil),
-  plus proches de la notion de contour que les frontières de labels.
-* Vérité secondaire : frontières de labels (résultat pilote : 0,5811 vs 0,5706).
+* Vérité principale : discontinuités de profondeur (|∇profondeur| > seuil), plus proches
+  de la notion de contour que les frontières de labels.
+* Vérité secondaire : frontières de labels.
+* Run de référence (50 images, 1 graine, seuil BSDS propre, F global) :
+  profondeur = 0,4394 (Sobel) contre 0,4445 (tropical) ; labels = 0,4445 contre
+  0,4509. Le tropical est légèrement devant, mais l'écart est petit et ces vérités
+  ne sont pas des annotations humaines.
 * Les scores NYU ne sont pas comparables aux scores BSDS ; le dire explicitement.
 
 ### 4.7 Ablations
@@ -316,8 +376,10 @@ Résultat pilote (à confirmer avec l'opérateur plat) :
 1. **Support** : Sobel3 vs Sobel7 ; Tropical3 vs Tropical7.
 2. **Non-linéarité** : Sobel3 vs Tropical3 ; Sobel7 vs Tropical7.
 3. **Poids** : Tropical7 plat vs pondéré (poids calibrés en annexe A).
-4. **NMS** : direction Sobel vs direction dérivée de la réponse tropicale
-   (Sobel appliqué à la carte tropicale ; tenseur de structure en variante).
+4. **NMS** : NMS 3×3 (référence), NMS 7×7 et aucun NMS (`--nms-radius 0`). Une
+   direction dérivée de la réponse tropicale reste une extension possible ; elle n'est
+   pas implémentée ici, et l'ablation actuelle mesure surtout l'effet de
+   l'amincissement et de son support.
 5. **Caractéristiques** : opérateur seul vs jeu complet 21-D.
 6. **Calibration du seuil** : 10/25/50 images ; grille fine vs grossière.
 
@@ -456,14 +518,14 @@ des travaux réellement lus, et ne pas inventer de lien théorique.
 | Semaine | Tâches | Livrable |
 |---|---|---|
 | 1 | Implémenter Sobel7, sélecteur d'opérateur/poids, métriques par époque (AUC/AP), NMS alternatif, NYU profondeur ; tests unitaires | Code + tests |
-| 2 | Lancer runs principaux, courbe 200 images, convergence, 5 graines, factoriel 2×2, ablations ; figer les artefacts | CSV + figures |
+| 2 | Lancer runs principaux, courbe 200 images, convergence, 3 graines (5 si budget), factoriel 2×2, ablations ; figer les artefacts | CSV + figures |
 | 3 | Analyse statistique, ajustements de courbe, tableaux, figures finales | Résultats verrouillés |
 | 4 | Rédaction (intro, related work, méthode, résultats, discussion) | Draft complet |
 | 5 | Relecture interne, reproduction depuis un clone propre, corrections, arXiv/soumission | Manuscrit + artefact |
 
 ### 9.2 Priorités en cas de temps limité
 
-1. Run principal (Sobel3 vs Tropical7 plat), 5 graines, 200 images.
+1. Run principal (Sobel3 vs Tropical7 plat), 3 graines, 200 images (5 si budget).
 2. Convergence sur métriques communes.
 3. Courbe d'apprentissage 200 images.
 4. Ablation support/non-linéarité (Tropical3, Sobel7).
@@ -476,10 +538,10 @@ des travaux réellement lus, et ne pas inventer de lien théorique.
 | Risque | Parade |
 |---|---|
 | Le tropical plat est moins bon que le pondéré | C'est un résultat : l'opérateur sans paramètre est la référence honnête ; le pondéré devient ablation |
-| Le gain disparaît avec Sobel7 (effet de support) | Résultat clé : l'avantage vient du support, pas de la non-linéarité ; recentrer la discussion |
+| Le désavantage tropical change avec Sobel7 (effet de support) | Résultat clé : l'écart vient du support, pas de la non-linéarité ; recentrer la discussion |
 | Les métriques communes saturent à l'époque 1 | Conclusion « pas de différence de vitesse mesurable » ; évaluation dense précoce + perte en secondaire |
 | Effet trop petit pour une conférence vision | Cibler IPOL/JMIV/GRETSI, insister sur la méthode et la reproductibilité |
-| Temps de calcul | Prioriser §9.2 ; le budget reste < 3 h CPU |
+| Temps de calcul | Prioriser §9.2 ; le run de référence prend ≈ 25 min CPU, les contrôles 2×2 ajoutent deux runs comparables |
 | Fuite H1/H2 | Checklist §1.3 ; relecture dédiée |
 
 ---
@@ -550,15 +612,18 @@ Les figures et tableaux commités doivent être petits (PDF/SVG), pas les CSV lo
 > sampling, features, optimizer, threshold calibration, and non-maximum suppression, we
 > evaluate accuracy (F_τ at τ = 0.0075 × image diagonal), convergence on common
 > validation metrics, data efficiency from 1 to 200 training images, cost, and
-> out-of-distribution transfer to NYU Depth V2. Tropical contours yield a small but
-> statistically significant accuracy gain (ΔF_τ = [Δ], 95% CI [lo, hi]; [wins]/200
-> images), but no faster convergence on task metrics and a [ratio]× higher
-> feature-extraction cost. The gain [does/does not] emerge at small training sizes. We
-> conclude that tropical operators are not a free lunch for learned boundary detection;
-> Sobel remains a strong default when cost matters.
+> out-of-distribution transfer to NYU Depth V2. In the reference run, Sobel contours
+> yield a small but statistically significant accuracy advantage (ΔF_τ = −0.0046, 95%
+> CI [−0.0086, −0.0005]; 80/200 images favor tropical). The pre-specified convergence
+> criterion saturates, and a complementary gain criterion is mixed; there is no robust
+> speed advantage. Tropical gradient extraction costs 1.36× more. A many-to-one
+> consensus metric reverses the sign of the accuracy effect, so the small effect is
+> metric-dependent. NYU transfer is slightly favorable to tropical but inconclusive.
+> We conclude that tropical operators are not a free lunch for learned boundary
+> detection; Sobel remains a strong default when both accuracy and cost matter.
 
-Les valeurs entre crochets seront remplacées par les résultats définitifs. Les
-chiffres du pilote sont au §4.1 ; ne pas soumettre l'abstract sans les avoir régénérés.
+Les valeurs sont celles du run de référence (2026-12-10). Ne pas soumettre l'abstract
+sans avoir exécuté les contrôles 2×2 et régénéré chaque chiffre depuis les CSV.
 
 ---
 
@@ -581,10 +646,34 @@ chiffres du pilote sont au §4.1 ; ne pas soumettre l'abstract sans les avoir r�
 
 ## 14. Décisions à valider
 
-1. **Opérateur tropical primaire** : plat 7×7 sans paramètre (recommandé) ou pondéré
-   recalibré dans H3 ?
-2. **Cible principale** : IPOL/JMIV (article complet) ou ICIP/GRETSI (format court) ?
-3. **Langue** : anglais d'abord, version française ensuite ?
-4. **Périmètre des ablations** : plan 2×2 + NMS + features (recommandé) ou version
-   minimale ?
-5. **Auteurs et affiliations** à figer avant la rédaction.
+État au 2026-12-10. Les décisions 1–4, 6 et 7 ont été appliquées au run de référence ;
+les chiffres du §4 en dépendent. Les décisions 5 et 8–10 restent ouvertes et
+conditionnent les runs 2×2, les ablations et la rédaction.
+
+1. **Opérateur tropical primaire** — *appliqué au run de référence* : plat 7×7 sans
+   paramètre (`--tropical-variant flat7`). Le pondéré 7×7 reste une ablation
+   (`weighted7`), avec poids à recalibrer en annexe A avant toute revendication.
+2. **Métrique principale** — *appliquée au run de référence* : F_BSDS un-à-un,
+   annotation par annotation, agrégation des compteurs. La métrique consensus du
+   pilote est secondaire. Revenir à la consensus comme critère primaire changerait
+   le signe du résultat principal (+0,0044 au lieu de −0,0046) ; ce choix doit être
+   explicite si vous le souhaitez.
+3. **Tolérance et marge** — *proposé et implémenté* : τ = 0,0075 × diagonale et marge
+   18 px (dérivée des rayons de flou/support/statistiques). Une valeur fixe `--tau`
+   reste disponible pour reproduire d'anciens runs.
+4. **Protocole d'annotations** — *proposé et implémenté* : entraînement avec seuil de
+   3 votes (nombre d'annotations variable), évaluation par annotation. Si vous voulez
+   un entraînement sur une seule annotation (plus proche de l'évaluation), c'est un
+   changement de protocole à valider.
+5. **Contrôles de support** — *proposé* : le résultat principal est le contraste
+   pratique Sobel 3×3 vs tropical plat 7×7 ; les contrastes à support égal (Sobel 7×7,
+   tropical plat 3×3) sont les résultats scientifiques secondaires. Faut-il les
+   exécuter avec les mêmes 3 graines et 200 images de test, ou seulement une graine ?
+6. **NMS** — *fixé* : Sobel 3×3 pour les deux opérateurs ; ablations NMS 7×7 et
+   aucun NMS. La direction tropicale n'est pas implémentée.
+7. **Graines** — *proposé* : 3 graines (12 345, 777, 2024) pour le run de référence,
+   5 pour la version papier si le budget le permet.
+8. **Cible de publication** : IPOL/JMIV (article complet) ou ICIP/GRETSI (format
+   court) ? La réponse conditionne le périmètre des ablations et des annexes.
+9. **Langue** : anglais d'abord, version française ensuite ?
+10. **Auteurs et affiliations** à figer avant la rédaction.

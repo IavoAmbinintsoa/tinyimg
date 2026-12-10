@@ -96,6 +96,7 @@ SampleSet buildSampleSet(const std::vector<BsrItem>& items,
     SampleSet set;
     set.nFeatures = extractor.nFeatures();
     set.offsets.push_back(0);
+    extractor.resetOperatorSeconds();
 
     const int margin = extractor.margin();
     std::vector<std::uint8_t> posFlags;
@@ -174,6 +175,7 @@ SampleSet buildSampleSet(const std::vector<BsrItem>& items,
                       << " total=" << set.size() << "\n";
         }
     }
+    set.operatorSeconds = extractor.operatorSeconds();
     return set;
 }
 

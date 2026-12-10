@@ -5,36 +5,44 @@
 > **H3** : un modèle entraîné sur les contours tropicaux converge-t-il plus vite et
 > avec une meilleure précision qu'un modèle entraîné sur les contours de Sobel ?
 
-Le protocole ci-dessous est défini pour cette expérience. Le seul PDF présent dans
-le dépôt (`docs/cs180_disc2_solutions.pdf`) est un corrigé CS180 sur le sténopé et
-le RGB : il ne contient aucun résultat H3, aucun chiffre sur les contours, Sobel,
-l'algèbre tropicale ou la régression logistique. Il n'y a donc **pas de résultat H3
-antérieur à revérifier** ; les chiffres produits ici sont des mesures nouvelles.
+Le dépôt ne contient aucun résultat H3 antérieur : les chiffres produits ici sont
+des mesures nouvelles. Le seul PDF présent (`docs/cs180_disc2_solutions.pdf`) est
+un corrigé CS180 sur le sténopé et le RGB, sans rapport avec cette expérience.
 
 ## Données
 
 | Jeu | Usage | Taille |
 |---|---|---|
 | BSDS500 `train` | entraînement | 200 images |
-| BSDS500 `val` | sélection du modèle et calibration du seuil | 100 images |
+| BSDS500 `val` | sélection du modèle, calibration du seuil, trajectoires | 100 images |
 | BSDS500 `test` | test final | 200 images |
 | NYU Depth V2 `nyu_depth_v2_labeled.mat` | transfert hors distribution | 1 449 images (50 utilisées) |
 
 Les images BSDS500 sont lues en JPEG (`libjpeg`). Les annotations
-`groundTruth/*.mat` (MATLAB v5) sont lues avec `libmatio` et converties du
+`groundTruth/*.mat` (MATLAB v5) sont lues avec `libmatio`, en corrigeant le
 column-major MATLAB vers l'ordre ligne par ligne de l'image.
 
-* **Positif** : pixel marqué comme contour par au moins **3 des 6 annotateurs**.
-* **Négatif** : pixel situé à plus de **3 px** de toute annotation (union des 6).
-* Échantillonnage **équilibré** : 400 positifs et 400 négatifs par image, tirés
-  avec une graine fixe. Les deux opérateurs voient exactement les mêmes pixels
-  pour une graine donnée.
-* Marge de **16 px** ignorée sur chaque bord (les filtres laissent un bord nul).
+## Protocole d'annotation
 
-NYU sert uniquement de test de transfert : les frontières sont déduites des
-changements de label de segmentation profondeur (MATLAB 7.3/HDF5, lu avec l'API
-HDF5 C). Ce ne sont pas des annotations humaines ; les scores NYU ne sont donc
-pas comparables aux scores BSDS500.
+Le nombre d'annotations humaines **varie d'une image à l'autre** (généralement 5
+à 7 dans BSDS500). Deux protocoles distincts sont utilisés et documentés :
+
+* **Entraînement** : positif = pixel marqué par au moins **3 annotations** ;
+  négatif = pixel situé à plus de **3 px** de toute annotation. Échantillonnage
+  équilibré (400 positifs / 400 négatifs par image), graine fixe ; les deux
+  opérateurs voient exactement les mêmes pixels.
+* **Évaluation** : chaque annotation humaine est évaluée **séparément**, puis les
+  compteurs d'appariement sont agrégés, comme dans le benchmark Berkeley
+  (`boundaryPRfast.m`). Ce n'est donc pas une vérité consensus, et le nombre
+  d'annotations par image intervient dans l'agrégat.
+
+La marge de bord est de **18 px** : rayon de flou maximal (12) + rayon de support
+(3) + rayon des statistiques (3), indépendamment de l'opérateur.
+
+NYU sert uniquement de test de transfert. Deux vérités dérivées sont calculées :
+discontinuités de profondeur (seuil 0,05 m/px, amincies) et frontières des labels
+de segmentation. Aucune n'est une annotation humaine : les scores NYU sont
+indicatifs et ne remplacent pas BSDS500.
 
 ## Caractéristiques (identiques pour les deux opérateurs)
 
@@ -49,18 +57,28 @@ Pour chaque `G_σ`, six descripteurs : `G`, moyenne 3×3, max 3×3, moyenne 7×7
 max 7×7, écart-type 7×7. Plus trois descripteurs globaux : niveau de gris,
 moyenne 7×7, écart-type 7×7. Total : **21 caractéristiques**.
 
-* **Sobel** : `‖∇I‖₂ / 8`, noyaux 3×3 (convention H1).
-* **Tropical** : `δ_b(I) − ε_b(I)`, fenêtre 7×7, poids séparables
-  `b(dx,dy) = u[|dx|] + u[|dy|]`, avec `u = (0, −4, −1.5, −13.5)` (poids réglés
-  dans H1 sur images synthétiques). Seuls `+`, `max`, `min` sont utilisés.
+* **Sobel 3×3** (référence) : `‖∇I‖₂ / 8`, noyaux 3×3.
+* **Tropical plat 7×7** (opérateur primaire) : `δ_b(I) − ε_b(I)` avec des poids
+  **plats** `b(dx,dy) = 0` sur toute la fenêtre 7×7 (gradient morphologique carré).
+  Seuls `+`, `max`, `min` sont utilisés.
+* **Contrôles** : `--sobel-support 7` (Sobel 7×7, même support que le tropical),
+  `--tropical-variant flat3` (tropical 3×3, même support que Sobel 3×3) et
+  `--tropical-variant weighted7` (poids du pilote, `u = (0, −4, −1.5, −13.5)`).
+
+Le contraste principal `Sobel 3×3` vs `tropical plat 7×7` est une comparaison
+**pratique** : taille de fenêtre et non-linéarité tropicale y restent confondues.
+Les contrastes **à support égal** (Sobel 7×7 vs tropical 7×7, Sobel 3×3 vs
+tropical 3×3) isolent la non-linéarité et constituent les résultats scientifiques
+principaux.
 
 Les caractéristiques sont standardisées avec la moyenne et l'écart-type de
-l'ensemble d'entraînement. Cette standardisation est **par modèle** : le fait que
-la réponse tropicale ait une échelle différente de celle de Sobel ne crée donc
-aucun avantage artificiel.
+l'ensemble d'entraînement, **par modèle** : une échelle tropicale différente de
+celle de Sobel ne crée aucun avantage artificiel.
 
-L'amincissement (NMS) utilise la direction du gradient de Sobel pour les deux
-opérateurs, comme dans H1 : seule la **force** du contour change.
+L'amincissement (NMS) utilise la direction du gradient d'un Sobel de rayon
+`--nms-radius` (défaut 1, soit 3×3) pour les deux opérateurs. `--nms-radius 3`
+(7×7) et `--nms-radius 0` (aucun NMS) servent à l'ablation ; le NMS est **fixé**
+dans l'expérience principale pour ne pas avantager un opérateur.
 
 ## Modèle
 
@@ -72,74 +90,124 @@ perte = moyenne[ log(1 + exp(−(2y−1)(b + w · x))) ] + (λ/2)‖w‖²
 ```
 
 * Optimiseur : Adam full-batch, `lr = 0.02`, `λ = 1e-3`, **400 époques**.
-* Aucun arrêt précoce : on veut la courbe complète.
-* Sélection du modèle : époque de meilleur F1 pixel sur l'ensemble de validation
-  équilibré (80 000 pixels), seuil 0,5.
-* Le seuil de décision est **recalibré** après l'entraînement sur 25 images de
-  validation, en balayant 0,01 à 0,99 et en maximisant le F_τ moyen (même métrique
-  que le test). Le seuil est ensuite figé pour le test.
+* Aucun arrêt précoce : on veut la courbe complète. Patience désactivée.
+* Époque retenue : meilleur F1 pixel au seuil 0,5 sur la validation équilibrée ;
+  en cas d'égalité, la perte de validation la plus basse tranche.
+* Le seuil de décision est calibré après l'entraînement sur 25 images de
+  validation (distinctes des 10 images utilisées pour les trajectoires), en
+  balayant 0,01 à 0,99 et en maximisant le **F_BSDS global**. Il est ensuite figé
+  pour le test et pour toutes les époques des trajectoires.
 
 ## Métriques
 
 **Précision (H3)** — sur les 200 images de test BSDS500 :
 
-* `P`, `R`, `F_τ = 2PR/(P+R)`, avec appariement plusieurs-pour-un et tolérance
-  `τ = 4,3 px` (protocole H1).
-* ΔF apparié par image (tropical − Sobel), intervalle de confiance bootstrap à
-  95 % (2 000 tirages), nombre d'images où tropical gagne.
-* Courbe d'apprentissage : F_τ de test en fonction du nombre d'images
-  d'entraînement (1, 2, 5, 10, 25, 50, 100, 200).
+* `F_BSDS` avec **appariement biparti un-à-un** (cardinalité maximale,
+  Hopcroft–Karp), évalué annotation par annotation. Tolérance
+  `τ = 0,0075 × diagonale` de l'image (ou `--tau` fixe).
+* `P`, `R`, `F` **globaux** (micro-moyenne : compteurs sommés sur toutes les
+  images et annotations) et `F` **moyen par image** (macro-moyenne du benchmark
+  BSDS). Ce dernier sert au ΔF apparié par image et au bootstrap (10 000
+  tirages), avec nombre d'images où tropical gagne.
+* Métrique **consensus plusieurs-pour-un**, conservée en secondaire pour mesurer
+  l'effet du changement de métrique.
+* Courbe d'apprentissage : F_BSDS de test vs nombre d'images d'entraînement
+  (1, 2, 5, 10, 25, 50, 100, 200).
 
-**Vitesse de convergence** — sur la validation :
+**Vitesse de convergence** — deux familles de jalons :
 
-* première époque où la perte de validation atteint 0,50 / 0,47 / 0,45 / 0,44 ;
-* époque où 95 % de la baisse totale de perte est réalisée ;
-* perte de validation minimale atteinte.
+* métriques de tâche, seuil fixé a priori : F1 pixel au seuil 0,5, AUC, AP et
+  F_BSDS au seuil fixe 0,5 — première époque où 95 % de la meilleure valeur est
+  atteinte ; la trajectoire F_BSDS au seuil calibré (choisi une seule fois sur
+  d'autres images) est une analyse de sensibilité ;
+* perte de validation : première époque sous 0,60 / 0,55 / 0,50 / 0,47 / 0,45 /
+  0,44, époque où 95 % de la baisse est réalisée, minimum de perte.
 
-**Coût** — temps d'extraction des caractéristiques par image et temps
-d'entraînement, mesurés en C++ (`std::chrono`).
+La perte dépend de l'échelle des caractéristiques et n'est pas commensurable
+entre opérateurs : elle est reportée pour la transparence, pas comme critère
+principal.
+
+**Coût** — temps total par image et temps du **seul opérateur de gradient**,
+mesurés séparément (`std::chrono`). Le total inclut lecture JPEG/MAT,
+échantillonnage, flou et statistiques.
 
 **Robustesse** — le modèle plein est réentraîné avec trois graines
-d'échantillonnage (12 345, 777, 2024) ; on reporte moyenne ± écart-type du F_τ et
-le ΔF par graine.
+d'échantillonnage (12 345, 777, 2024) ; moyenne ± écart-type du F_BSDS et ΔF par
+graine.
 
 ## Contrôles
 
 * Mêmes images, mêmes pixels (à graine égale), mêmes hyperparamètres, même
   optimiseur, même nombre d'époques, même NMS, même grille de seuil.
-* Seul l'opérateur de gradient change.
+* Seul l'opérateur de gradient change ; l'extraction est chronométrée séparément.
 * Trois graines pour vérifier que le résultat ne dépend pas d'un tirage.
 * Test final sur 200 images jamais utilisées pour l'entraînement ni pour le seuil.
+* `run_config.csv` enregistre tous les paramètres effectifs du run.
 
 ## Limites assumées
 
-* Un seul opérateur tropical représentatif (pondéré 7×7). La fenêtre 7×7 diffère
-  de la fenêtre 3×3 de Sobel ; le confondant « taille de fenêtre » n'est pas isolé
-  ici (H2/H1 contiennent déjà une comparaison flat 3×3 vs pondéré 7×7).
-* Les annotations humaines BSDS500 sont bruitées et incomplètes ; le seuil de
-  consensus (≥ 3 votes) est un choix de protocole.
-* NYU n'a pas de vérité terrain humaine : c'est un test de transfert indicatif.
-* Une seule architecture (régression logistique linéaire). Les conclusions ne
-  s'étendent pas nécessairement à un CNN.
+* Un seul modèle linéaire (régression logistique). Les conclusions ne s'étendent
+  pas directement à un CNN ni à un autre classifieur.
+* Le contraste principal 3×3 vs 7×7 est une comparaison pratique ; les contrastes
+  à support égal sont fournis par des runs séparés.
+* Le nombre d'annotations humaines varie selon l'image ; le seuil de votes à
+  l'entraînement et l'agrégat par annotation à l'évaluation sont deux choix de
+  protocole distincts.
+* Un seul seuil de décision par opérateur, calibré sur la validation ; la courbe
+  précision–rappel complète n'est pas reportée.
+* NYU n'a pas de vérité terrain humaine : les deux vérités dérivées sont
+  indicatives.
+* Les courbes d'apprentissage utilisent 50 images de test, le résultat final 200.
 
-## Résultats (run de référence)
+## Résultats du run complet (2026-12-10)
 
-Le rapport complet, les tableaux et les courbes SVG sont dans
-`RAPPORT_H3.md` et `results/full/`.
+Run de référence : 200 images d'entraînement, 400 époques, 3 graines, 200 images
+de test ; tropical plat 7×7, NMS 3×3, marge 18 px.
 
-* **Précision** (200 images de test) : F_τ = 0,6588 (Sobel) contre 0,6623
-  (tropical), ΔF = +0,0035 [IC 95 % : 0,0013 ; 0,0058], tropical gagnant sur
-  128/200 images. L'écart est significatif mais petit (0,5 % relatif).
-* **Convergence** : Sobel atteint 95 % de la baisse de perte de validation en
-  110 époques, le tropical en 155. Sur le F1 pixel, les deux saturent dès
-  l'époque 1 : ce jalon ne les distingue pas. Le tropical ne converge donc pas
-  plus vite.
-* **Coût** : l'extraction tropicale est ≈ 1,72× plus lente par image.
-* **NYU** (hors distribution, indicatif) : 0,5706 (Sobel) contre 0,5811
-  (tropical).
+| Opérateur | Seuil | P global | R global | F_BSDS global | F moyen/image | F_consensus |
+|---|---:|---:|---:|---:|---:|---:|
+| Sobel | 0,84 | 0,4163 | 0,5239 | **0,4640** | 0,4508 | 0,5840 |
+| Tropical | 0,72 | 0,3848 | 0,5519 | **0,4534** | 0,4462 | 0,5885 |
 
-En résumé : le tropical est légèrement plus précis, mais il ne converge pas
-plus vite et coûte plus cher.
+* **Précision.** Le contraste principal est défavorable au tropical :
+  ΔF_BSDS apparié par image = **−0,0046** [IC 95 % : −0,0086 ; −0,0005],
+  d_z = −0,15, 80 gains sur 200 images. L'effet est petit (−0,99 % relatif).
+  La métrique consensus secondaire donne au contraire +0,0044 : le signe du
+  petit effet dépend de la métrique.
+* **Robustesse.** Sur 3 graines et 100 images de test, Sobel = 0,4401 ± 0,0046,
+  tropical = 0,4394 ± 0,0006 ; Δ par graine = −0,0032 / −0,0027 / +0,0039.
+  Une graine inverse le signe : ce n'est pas une dominance robuste.
+* **Convergence.** Le critère pré-spécifié (95 % du maximum) sature : AUC, AP
+  et F_τ@0,5 l'atteignent dès la première évaluation, le F1 pixel à l'époque 5
+  pour les deux opérateurs. Il ne départage donc pas les vitesses. Le critère
+  complémentaire descriptif (95 % du gain initial → meilleur) est mixte :
+  tropical plus tôt sur AUC, AP et F_τ calibré, Sobel sur la perte de
+  validation, égalité sur le F1 pixel. La perte de validation à 95 % de sa
+  baisse : époque 110 (Sobel) contre 135 (tropical). Aucun opérateur ne
+  domine la vitesse.
+* **Efficacité en données.** Pas d'avantage tropical à petite taille
+  (Δ = −0,0075 pour ≤ 10 images) ; la courbe reste bruitée car calculée sur
+  50 images de test.
+* **Coût.** Gradient seul au test : 0,0112 s/image (Sobel) contre
+  0,0152 s/image (tropical), soit 1,36×. Les totaux séquentiels par étape ne
+  sont pas attribuables à l'opérateur (cache/CPU).
+* **NYU (indicatif).** Discontinuités de profondeur : F = 0,4394 (Sobel)
+  contre 0,4445 (tropical). Frontières de labels : 0,4445 contre 0,4509.
+  Aucune vérité humaine : ces scores ne renversent pas le résultat BSDS.
+
+Le rapport complet, les tableaux et les courbes SVG sont générés à partir des CSV
+par `h3_report` et `h3_plot` :
+
+```bash
+./build/h3_report results/full
+./build/h3_plot   results/full
+```
+
+`RAPPORT_H3.md` est une copie du rapport généré ; `results/full/` contient
+`summary.txt`, les CSV de détail et les SVG. Les trois SVG sont aussi copiés à la
+racine `h3/` pour que les liens du rapport fonctionnent depuis cette copie. Le
+rapport ne contient aucune valeur codée en dur : protocole, métriques et verdicts
+sont relus dans `run_config.csv` et les CSV de résultats.
 
 ## Reproduire
 
@@ -147,6 +215,7 @@ plus vite et coûte plus cher.
 cd h3
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
+ctest --test-dir build --output-on-failure
 
 ./build/h3_experiment \
   --bsr-root data/BSR/BSDS500/data \
@@ -154,18 +223,31 @@ cmake --build build -j
   --out results/full \
   --train-sizes 1,2,5,10,25,50,100,200 \
   --max-epochs 400 --eval-every 5 --lr 0.02 \
-  --threshold-images 25 --test-curve-limit 50 --test-final-limit 0 \
+  --threshold-images 25 --convergence-images 10 \
+  --test-curve-limit 50 --test-final-limit 0 \
   --seed-test-limit 100 --nyu-limit 50 \
-  --seeds 12345,777,2024
+  --seeds 12345,777,2024 \
+  --sobel-support 3 --tropical-variant flat7 --nms-radius 1
 
 ./build/h3_report results/full
-./build/h3_plot results/full
+./build/h3_plot   results/full
 cp results/full/RAPPORT_H3.md RAPPORT_H3.md
+```
+
+Contrôles de support, à lancer dans des dossiers séparés :
+
+```bash
+# Sobel 7x7 contre tropical plat 7x7 (support egal)
+./build/h3_experiment ... --out results/sobel7 --sobel-support 7
+
+# Sobel 3x3 contre tropical plat 3x3 (support egal)
+./build/h3_experiment ... --out results/tropical3 --tropical-variant flat3
+
+# Ablations NMS
+./build/h3_experiment ... --out results/nms7 --nms-radius 3
+./build/h3_experiment ... --out results/nms0 --nms-radius 0
 ```
 
 Sous ce shell, le montage réel de `/mnt/disk` est visible via
 `/proc/1081/root/mnt/disk/Download/nyu_depth_v2_labeled.mat` (le namespace du
 shell d'outils est isolé).
-
-Les résultats sont écrits dans `results/full/` ; `summary.txt` contient la
-synthèse, les CSV le détail.
