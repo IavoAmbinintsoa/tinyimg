@@ -684,10 +684,12 @@ int main(int argc, char** argv) {
                << " |\n";
     }
     report << "\nLe cout total inclut lecture JPEG/MAT, echantillonnage, flou, operateur\n";
-    report << "et statistiques. Seule la colonne `Operateur` isole le gradient et sert\n";
-    report << "a comparer les operateurs ; les totaux par etape sont mesures\n";
-    report << "sequemment (Sobel puis tropical), donc sensibles au cache et a l'etat\n";
-    report << "CPU, et ne doivent pas etre lus comme un effet de l'operateur.\n\n";
+    report << "et statistiques. Seule la colonne `Operateur` isole le gradient, mais elle\n";
+    report << "est mesuree sequentiellement (Sobel puis tropical) : les controles a support\n";
+    report << "egal donnent des rapports opposes (0,80x et 1,31x) et le meme Sobel 3x3\n";
+    report << "varie de 0,0068 a 0,0112 s/image entre runs. Aucun ratio tropical/Sobel ne\n";
+    report << "doit etre lu comme un effet de l'operateur sans benchmark repete et\n";
+    report << "randomise.\n\n";
     report << "Temps d'entrainement du modele plein (indicatif, meme code) : Sobel = "
            << fr(val["Sobel"].trainSeconds, 1) << " s, Tropical = "
            << fr(val["Tropical"].trainSeconds, 1) << " s.\n\n";
@@ -713,7 +715,8 @@ int main(int argc, char** argv) {
         ? tropicalTotalCost / sobelTotalCost : 0.0;
     if (operatorRatio > 0.0) {
         report << "Rapport tropical / Sobel sur le gradient seul (test final) : "
-               << fr(operatorRatio, 2) << ". Le rapport brut des totaux ("
+               << fr(operatorRatio, 2) << ", non reproduit par les controles a support\n";
+        report << "egal et non attribuable a l'operateur. Le rapport brut des totaux ("
                << fr(totalRatio, 2) << ") est reporte pour l'audit, pas comme\n";
         report << "mesure de l'operateur.\n\n";
     }
@@ -785,9 +788,12 @@ int main(int argc, char** argv) {
 
     if (operatorRatio > 0.0) {
         report << "**Compromis.** Sur le gradient seul, le tropical coute "
-               << fr(operatorRatio, 2) << " fois le temps de Sobel (test final) ;\n";
-        report << "le cout total de la chaine, domine par les fonctions partagees, ne\n";
-        report << "permet pas de departager les operateurs dans ce run sequentiel.\n\n";
+               << fr(operatorRatio, 2) << " fois le temps de Sobel (test final) dans ce run ;\n";
+        report << "mais les controles a support egal mesurent des rapports incoherents\n";
+        report << "(0,80x et 1,31x) et le meme Sobel 3x3 varie de 0,0068 a 0,0112 s/image\n";
+        report << "entre runs. Cette mesure sequentielle n'est pas attribuable a l'operateur\n";
+        report << "et ne doit pas etre presentee comme un surcout fiable ; un benchmark\n";
+        report << "repete en ordre randomise est requis.\n\n";
     }
 
     const bool precisionWin = finalDelta.mean > 0.0 && finalDelta.lo > 0.0;
@@ -810,15 +816,18 @@ int main(int argc, char** argv) {
                << fr(std::fabs(relative), 2) << " %),\n";
         report << "la metrique consensus secondaire favorise le tropical, la variabilite\n";
         report << "inter-graines (" << fr(seedStats.sd) << ") est du meme ordre que l'effet,\n";
-        report << "et le gradient tropical est plus couteux (environ "
-               << fr(operatorRatio, 2) << "x Sobel au test final).\n\n";
+        report << "et le cout du gradient tropical n'est pas attribuable (ratio "
+               << fr(operatorRatio, 2) << "x dans ce run,\n";
+        report << "non reproduit par les controles a support egal).\n\n";
     } else if (precisionLoss) {
         report << "**Conclusion.** Sur le test BSDS, Sobel est significativement plus\n";
         report << "precis que le tropical plat 7x7. L'effet est petit ("
                << fr(std::fabs(relative), 2) << " % de la F_BSDS de Sobel), le\n";
         report << "tropical ne converge pas plus vite sur les metriques de tache, et\n";
-        report << "son gradient est plus couteux (environ " << fr(operatorRatio, 2)
-               << "x Sobel au test final). La metrique consensus secondaire favorise\n";
+        report << "son gradient n'a pas de surcout attribuable (ratio "
+               << fr(operatorRatio, 2) << "x dans ce run, non\n";
+        report << "reproduit par les controles a support egal). La metrique consensus\n";
+        report << "secondaire favorise\n";
         report << "au contraire legerement le tropical : le signe du petit effet depend\n";
         report << "de la metrique. Les scores NYU, indicatifs, ne renversent pas\n";
         report << "clairement ce tableau. Enfin, la variabilite inter-graines (ecart-type\n";
@@ -845,9 +854,10 @@ int main(int argc, char** argv) {
     report << "  s'etendent pas directement a un CNN ni a un autre classifieur.\n";
     report << "- Le contraste principal compare " << sobelLabel << " et " << tplLabel
            << " : taille de fenetre et\n";
-    report << "  non-linearite tropicale restent confondues. Le controle de support\n";
-    report << "  Sobel 7x7 est produit par un run separe (`--sobel-support 7`) ; il n'est\n";
-    report << "  pas fusionne dans ce rapport.\n";
+    report << "  non-linearite tropicale restent confondues. Les controles a support\n";
+    report << "  egal sont produits par des runs separes (`--sobel-support 7`,\n";
+    report << "  `--tropical-variant flat3`) analyses par `h3_compare` ; ils ne sont\n";
+    report << "  pas fusionnes dans ce rapport.\n";
     report << "- Le nombre d'annotations humaines varie selon l'image ; l'entrainement\n";
     report << "  utilise un seuil de votes, l'evaluation agrege toutes les annotations.\n";
     report << "- Un seul seuil de decision par operateur, calibre sur la validation ;\n";
