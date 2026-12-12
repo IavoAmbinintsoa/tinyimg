@@ -1,0 +1,462 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\IfFileExists{frenchb.ldf}{\usepackage[french]{babel}}{%
+  % repli si babel-french n'est pas installé
+  \providecommand{\og}{«\,}\providecommand{\fg}{\,»}%
+  \AtBeginDocument{\renewcommand{\abstractname}{Résumé}%
+    \renewcommand{\figurename}{Figure}\renewcommand{\tablename}{Tableau}%
+    \renewcommand{\refname}{Références}}}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{needspace}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=blue!50!black]{hyperref}
+
+\setlength{\parskip}{4pt}
+\emergencystretch=1.5em
+\setlist{itemsep=2pt,topsep=3pt}
+
+% raccourcis
+\newcommand{\TG}{\mathrm{TG}}
+\newcommand{\norm}[2]{\lVert #1\rVert_{#2}}
+\newcommand{\osc}{\operatorname{osc}}
+
+\title{Détection de contours par géométrie tropicale\\[3pt]
+\large Hypothèse H1 : la précision}
+\author{Partie H1 : Ronhy}
+\date{Projet d'analyse numérique, L3 MI \\ Décembre 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Nous comparons deux façons de mesurer la \og force \fg{} d'un contour dans une image : le gradient de Sobel, qui est la méthode classique, et le gradient tropical, qui remplace les sommes et les produits par des maxima et des minima. La question de H1 est simple : le gradient tropical retrouve-t-il mieux les contours que Sobel ? Nous avons réglé chaque méthode sur 40 images, puis nous l'avons testée sur 100 autres images jamais vues. Dans cette expérience, le gradient tropical pondéré gagne environ $0{,}03$ de score $F$ sur Sobel, et l'écart est significatif. Ce résultat vient d'images synthétiques simples, il ne dit rien de définitif sur les photos réelles.
+\end{abstract}
+
+%-------------------------------------------------------------------
+\section{La question posée}
+
+Un contour est un endroit de l'image où le niveau de gris change brusquement. Pour le trouver, on calcule en chaque pixel un nombre, le \emph{gradient}, qui est grand quand l'image varie vite autour du pixel. On garde ensuite les pixels où ce nombre est grand.
+
+Il existe plusieurs façons de calculer ce nombre. Nous en comparons deux :
+\begin{itemize}
+  \item \textbf{Sobel}, la référence, qui utilise des sommes et des produits ;
+  \item le \textbf{gradient tropical}, qui utilise seulement des additions, des maxima et des minima.
+\end{itemize}
+
+\noindent\textbf{Hypothèse H1.} Sur des images que l'on n'a pas utilisées pour régler les méthodes, le gradient tropical donne une erreur $1-F_\tau$ plus petite que Sobel. La quantité $F_\tau$ est définie à la section~\ref{sec:mesure} ; elle vaut $1$ pour une détection parfaite.
+
+%-------------------------------------------------------------------
+\section{Les deux opérateurs}
+
+\subsection{Sobel}
+
+On calcule deux dérivées approchées, l'une horizontale et l'autre verticale, en faisant glisser deux petites matrices $3\times3$ sur l'image $I$ :
+\[
+G_x = \begin{pmatrix} -1 & 0 & 1\\ -2 & 0 & 2\\ -1 & 0 & 1\end{pmatrix} * I ,
+\qquad
+G_y = \begin{pmatrix} -1 & -2 & -1\\ 0 & 0 & 0\\ 1 & 2 & 1\end{pmatrix} * I ,
+\]
+puis on prend la norme du vecteur obtenu :
+\[
+\text{Sobel}(I) = \frac{\sqrt{G_x^2 + G_y^2}}{8}.
+\]
+La division par $8$ est là pour que le résultat soit exactement la norme euclidienne du gradient quand l'image est une pente régulière (on le vérifie à la section~\ref{sec:maths}).
+
+\subsection{Le gradient tropical}
+
+\paragraph{Idée.} Dans l'arithmétique \og tropicale \fg, la somme devient un maximum et le produit devient une addition. Une convolution classique $\sum_y K(y)\,I(x-y)$ s'écrit alors
+\[
+\delta_b(I)(x) = \max_{y}\,\bigl[\, I(x-y) + b(y) \,\bigr]
+\qquad\text{(dilatation)},
+\]
+et son opération duale, avec un minimum, est
+\[
+\varepsilon_b(I)(x) = \min_{y}\,\bigl[\, I(x+y) - b(y) \,\bigr]
+\qquad\text{(érosion)}.
+\]
+Ici $y$ parcourt une fenêtre carrée de côté $2r+1$ centrée sur le pixel $x$, et $b(y)$ est un \emph{poids} que l'on choisit. Le gradient tropical est la différence des deux :
+\[
+\boxed{\;\TG(I)(x) = \delta_b(I)(x) - \varepsilon_b(I)(x)\;}
+\]
+
+\paragraph{Ce que cela mesure.} En clair, on regarde le plus clair et le plus sombre des voisins (chacun légèrement pénalisé par $b$) et on fait l'écart. Sur une zone uniforme le résultat est nul. Au passage d'un contour, il est grand. Un exemple en une dimension, avec $b=0$ et une fenêtre de 3 pixels :
+\[
+\begin{array}{c|cccccc}
+\text{pixels} & 10 & 10 & 10 & 60 & 60 & 60\\ \hline
+\TG & \cdot & 0 & 50 & 50 & 0 & \cdot
+\end{array}
+\]
+Au bord, la fenêtre contient à la fois du $10$ et du $60$, donc $\max-\min = 50$.
+
+\paragraph{Les poids.} Nous prenons des poids qui ne dépendent que de la distance au centre, en séparant les deux directions :
+\[
+b(y_1,y_2) = u_{|y_1|} + u_{|y_2|}, \qquad u_0 = 0,\quad u_1,u_2,u_3 \le 0 .
+\]
+Plus $u_i$ est négatif, moins les pixels situés à la distance $i$ comptent : un pixel éloigné ne peut influencer le maximum que s'il est beaucoup plus clair que les autres. Avec $u_i=-\infty$, le pixel est simplement ignoré.
+
+Nous comparons donc trois opérateurs, résumés dans le tableau~\ref{tab:ops}.
+
+\begin{table}[!ht]
+\centering
+\caption{Les trois opérateurs comparés.}
+\label{tab:ops}
+\begin{tabular}{lccl}
+\toprule
+Opérateur & Fenêtre & Poids & Ce qui est réglé \\
+\midrule
+Sobel & $3\times3$ & noyau fixe & $\sigma$, seuil \\
+Tropical plat & $3\times3$ & $b=0$ (gradient de Beucher) & $\sigma$, seuil \\
+Tropical pondéré & $7\times7$ & $u_1,u_2,u_3\le 0$ libres & $\sigma$, seuil, $u_1,u_2,u_3$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%-------------------------------------------------------------------
+\section{La chaîne de détection}
+
+Pour que la comparaison soit juste, tout est identique d'une méthode à l'autre sauf l'opérateur de gradient (figure~\ref{fig:chaine}).
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, minimum height=1.0cm, text width=2.3cm,
+              align=center, font=\small},
+  key/.style={box, fill=gray!20, very thick},
+  arr/.style={-{Stealth[length=2mm]}}]
+  \node[box] (a) {Lissage gaussien\\ d'écart $\sigma$};
+  \node[key, right=0.5cm of a] (b) {Gradient\\ \textbf{Sobel} ou \textbf{tropical}};
+  \node[box, right=0.5cm of b] (c) {Amincissement (suppression des non-maxima)};
+  \node[box, right=0.5cm of c] (d) {Seuillage\\ relatif};
+  \draw[arr] (a)--(b); \draw[arr] (b)--(c); \draw[arr] (c)--(d);
+  \draw[arr] ([yshift=0.9cm]a.north) node[above, font=\small] {image grise} -- (a.north);
+  \draw[arr] (d.north) -- ([yshift=0.9cm]d.north) node[above, font=\small] {contours};
+\end{tikzpicture}
+\caption{Chaîne commune aux trois opérateurs. Seule la case grisée change.}
+\label{fig:chaine}
+\end{figure}
+
+\begin{itemize}
+  \item Le \textbf{lissage} est un flou gaussien d'écart-type $\sigma$. Il atténue le bruit avant de dériver.
+  \item L'\textbf{amincissement} garde un pixel seulement s'il est plus fort que ses deux voisins dans la direction perpendiculaire au contour, pour obtenir des traits d'un pixel d'épaisseur. Le gradient tropical est un simple nombre et n'a pas de direction. Nous utilisons donc la direction donnée par Sobel pour les deux méthodes. Ainsi, seule la \emph{force} du contour diffère.
+  \item Le \textbf{seuillage} garde les pixels dont la force dépasse $s \times (\text{maximum de l'image})$. Le nombre $s$ est le \og seuil \fg{} du tableau~\ref{tab:params}.
+\end{itemize}
+
+%-------------------------------------------------------------------
+\section{Mesurer la précision}
+\label{sec:mesure}
+
+Soit $D$ l'ensemble des pixels détectés et $V$ l'ensemble des pixels du vrai contour (la vérité terrain). Pour une tolérance $\tau$ exprimée en pixels, on définit
+\[
+P = \frac{\#\{p\in D : d(p,V)\le\tau\}}{\#D},
+\qquad
+R = \frac{\#\{q\in V : d(q,D)\le\tau\}}{\#V},
+\qquad
+F_\tau = \frac{2PR}{P+R},
+\]
+où $d$ est la distance usuelle entre pixels.
+
+\begin{itemize}
+  \item $P$ (précision) : parmi ce qu'on a détecté, quelle part est proche d'un vrai contour. Elle baisse quand on invente de faux contours.
+  \item $R$ (rappel) : parmi les vrais contours, quelle part est proche d'un pixel détecté. Il baisse quand on en rate.
+  \item $F_\tau$ est une moyenne de $P$ et $R$ qui ne peut être grande que si les deux le sont. L'\textbf{erreur} est $1-F_\tau$.
+\end{itemize}
+
+Exemple : sur l'image de la figure~\ref{fig:exemple}, Sobel obtient $P\approx 1$ et $R\approx 0{,}87$, donc $F_2 \approx 2\times0{,}87/1{,}87 \approx 0{,}93$.
+
+Nous utilisons deux tolérances : $\tau=4{,}3$ px, valeur courante dans la littérature, et $\tau=2$ px, plus exigeante. L'appariement est du type \og plusieurs pour un \fg{} : un pixel détecté est bon s'il est proche d'\emph{un} pixel du vrai contour, sans exiger une correspondance un à un. C'est plus simple que l'appariement officiel de BSDS500, mais la règle est la même pour toutes les méthodes.
+
+%-------------------------------------------------------------------
+\section{Données et protocole}
+
+\subsection{Images de test}
+
+Nous n'avons pas téléchargé BSDS500. Nous fabriquons des images synthétiques dont le vrai contour est connu exactement. Chaque image fait $128\times128$ pixels et contient :
+un fond, quatre formes (disques et rectangles tournés, donc des contours obliques et courbes), une légère rampe d'éclairage qui crée des variations lentes qui ne sont \emph{pas} des contours, un flou de $0{,}8$ pixel (comme une caméra), et un bruit gaussien dont l'écart-type est tiré au hasard entre $4$ et $24$ niveaux de gris. Le vrai contour est l'ensemble des pixels où l'on passe d'une forme à une autre.
+
+\subsection{Réglage puis test}
+
+\begin{itemize}
+  \item \textbf{40 images} (graines 1 à 40) servent à \emph{régler} les paramètres de chaque méthode.
+  \item \textbf{100 autres images} (graines 1001 à 1100) servent à \emph{tester}. Aucune n'a servi au réglage.
+\end{itemize}
+Les paramètres sont réglés séparément pour chaque $\tau$, puis \emph{figés} avant de toucher aux images de test. Une bordure de 16 pixels est ignorée dans le calcul de $F_\tau$ (les filtres laissent un bord à zéro), pour toutes les méthodes.
+
+\paragraph{Comment on règle.} L'écart-type $\sigma$ du lissage est cherché dans $\{0{,}5;\,1;\,1{,}5;\,2;\,2{,}8\}$ et le seuil $s$ de $0{,}02$ à $0{,}60$ par pas de $0{,}02$. Pour les poids $u_1,u_2,u_3$ du tropical pondéré, nous utilisons une \emph{recherche par motifs}. On part de $(u_1,u_2,u_3)=(-2,-6,-12)$ avec un pas de $4$. On essaie d'augmenter ou de diminuer chaque $u_i$ du pas ; si le score $F$ sur les 40 images d'entraînement monte, on garde la modification, sinon on divise le pas par $2$, jusqu'à $0{,}5$. On ne peut pas utiliser une descente de gradient ici, car le score $F$ change par sauts (un pixel est détecté ou il ne l'est pas).
+
+\paragraph{Comparer sans se tromper.} Sur chaque image de test $k$, on calcule la différence
+\[
+\Delta F_k = F_k^{\text{tropical}} - F_k^{\text{Sobel}}.
+\]
+La comparaison est donc \emph{appariée} : les deux méthodes sont jugées sur la même image. On donne la moyenne des $\Delta F_k$ avec un intervalle de confiance à $95\,\%$ obtenu par \emph{bootstrap} : on retire 2000 fois, avec remise, 100 différences parmi les 100 disponibles, et on garde les valeurs situées à $2{,}5\,\%$ et $97{,}5\,\%$ des moyennes obtenues. Si l'intervalle ne contient pas $0$, l'écart n'est pas dû au hasard de l'échantillon.
+
+%-------------------------------------------------------------------
+\section{Trois résultats théoriques, vérifiés par le calcul}
+\label{sec:maths}
+
+Avant l'expérience, nous avons vérifié trois propriétés de l'énoncé du projet avec le programme \texttt{h1.cpp}. Elles servent à interpréter les résultats de la section suivante.
+
+\subsection*{(a) Les deux opérateurs mesurent la pente, avec des normes différentes}
+
+Prenons une image qui est une pente régulière, $I(x_1,x_2) = I_0 + g_1x_1 + g_2x_2$. Dans une fenêtre de rayon $r$, le maximum de $g_1y_1+g_2y_2$ est atteint dans un coin et vaut $r(|g_1|+|g_2|)$ ; le minimum vaut l'opposé. Avec $b=0$, on obtient donc
+\[
+\TG(I) = 2r\,\norm{g}{1}, \qquad\text{alors que}\qquad \text{Sobel}(I) = \norm{g}{2}.
+\]
+Le tropical mesure la norme $\ell^1$ du gradient multipliée par $2r$ ; Sobel mesure la norme $\ell^2$. Test avec $I = 50+3x-2y$, soit $g=(3,-2)$, $\norm{g}{1}=5$ et $\norm{g}{2}=\sqrt{13}$ :
+
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+ & Théorie & Mesuré \\
+\midrule
+Tropical plat $3\times3$ ($r=1$) & $2\cdot1\cdot5=10$ & $10{,}0000$ \\
+Tropical plat $7\times7$ ($r=3$) & $2\cdot3\cdot5=30$ & $30{,}0000$ \\
+Sobel & $\sqrt{13}\approx3{,}6056$ & $3{,}6056$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{(b) Le tropical plat est plus sensible au bruit}
+
+Sur du bruit pur, formé de pixels indépendants d'écart-type $\sigma$, le gradient tropical plat $3\times3$ est l'écart entre le plus grand et le plus petit de $9$ valeurs. En moyenne,
+\[
+\mathbb{E}[\TG] = 2\,\mathbb{E}\bigl[\max_{i\le 9} Z_i\bigr]\,\sigma \approx 2{,}97\,\sigma,
+\qquad
+\mathbb{E}[\text{Sobel}] \approx 0{,}543\,\sigma ,
+\]
+où les $Z_i$ sont des variables gaussiennes standard. Sur un saut net de hauteur $h$, le tropical plat répond $h$ et Sobel répond $h/2$. Le rapport \og réponse sur un contour / réponse moyenne au bruit \fg{} vaut donc
+\[
+\text{tropical plat : } \frac{h}{2{,}97\,\sigma} \approx 0{,}34\,\frac{h}{\sigma},
+\qquad
+\text{Sobel : } \frac{h/2}{0{,}543\,\sigma} \approx 0{,}92\,\frac{h}{\sigma}.
+\]
+Sur une image non lissée, le tropical plat sépare donc un contour du bruit environ $2{,}7$ fois moins bien que Sobel. Mesuré : $0{,}337$ et $0{,}922$.
+
+\subsection*{(c) Le gradient tropical est stable}
+
+Si l'on modifie l'image $I$ en une image $J$, alors
+\[
+\bigl|\TG(I)(x)-\TG(J)(x)\bigr| \;\le\; \osc(I-J) \;\le\; 2\,\norm{I-J}{\infty},
+\]
+où $\osc$ est l'écart entre la plus grande et la plus petite valeur de $I-J$. La preuve tient en une ligne : $\delta_b(I)\le\delta_b(J)+\max(I-J)$ et $\varepsilon_b(I)\ge\varepsilon_b(J)+\min(I-J)$, puis on soustrait. Un bruit borné ne peut donc changer la réponse que d'une quantité bornée. Test avec une perturbation aléatoire dans $[-5,5]$ :
+\[
+\max_x|\TG(I)-\TG(J)| = 9{,}793 \;\le\; \osc(I-J) = 9{,}990 \;\le\; 2\norm{I-J}{\infty} = 9{,}992 .
+\]
+La borne est presque atteinte.
+
+%-------------------------------------------------------------------
+\section{Résultats}
+
+\subsection{Paramètres retenus sur les 40 images d'entraînement}
+
+\begin{table}[!ht]
+\centering
+\caption{Paramètres choisis pour chaque opérateur et chaque tolérance. Le symbole $-\infty$ indique un pixel ignoré.}
+\label{tab:params}
+\begin{tabular}{llccc}
+\toprule
+$\tau$ & Opérateur & $\sigma$ & seuil $s$ & $(u_1,u_2,u_3)$ \\
+\midrule
+\multirow{3}{*}{$4{,}3$}
+ & Sobel            & $2{,}0$ & $0{,}06$ & --- \\
+ & Tropical plat    & $2{,}8$ & $0{,}04$ & $(0,\,-\infty,\,-\infty)$ \\
+ & Tropical pondéré & $2{,}8$ & $0{,}02$ & $(-4{,}0;\,-1{,}5;\,-13{,}5)$ \\
+\midrule
+\multirow{3}{*}{$2$}
+ & Sobel            & $2{,}0$ & $0{,}06$ & --- \\
+ & Tropical plat    & $2{,}0$ & $0{,}06$ & $(0,\,-\infty,\,-\infty)$ \\
+ & Tropical pondéré & $2{,}0$ & $0{,}02$ & $(-5{,}5;\,-4{,}0;\,-15{,}0)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Scores sur les 100 images de test}
+
+\begin{table}[!ht]
+\centering
+\caption{Scores moyens sur les 100 images de test. $\Delta F$ est la différence moyenne avec Sobel, image par image, avec son intervalle de confiance à $95\,\%$.}
+\label{tab:scores}
+\begin{tabular}{llcccc}
+\toprule
+$\tau$ & Opérateur & $P$ & $R$ & $F_\tau$ & $\Delta F$ \; [IC 95\,\%] \\
+\midrule
+\multirow{3}{*}{$4{,}3$}
+ & Sobel            & $0{,}983$ & $0{,}926$ & $0{,}948$ & --- \\
+ & Tropical plat    & $0{,}997$ & $0{,}956$ & $0{,}974$ & $+0{,}026$ \; $[+0{,}016\,;\,+0{,}040]$ \\
+ & Tropical pondéré & $0{,}992$ & $0{,}972$ & $0{,}982$ & $+0{,}033$ \; $[+0{,}022\,;\,+0{,}047]$ \\
+\midrule
+\multirow{3}{*}{$2$}
+ & Sobel            & $0{,}982$ & $0{,}887$ & $0{,}925$ & --- \\
+ & Tropical plat    & $0{,}967$ & $0{,}922$ & $0{,}938$ & $+0{,}013$ \; $[+0{,}003\,;\,+0{,}022]$ \\
+ & Tropical pondéré & $0{,}988$ & $0{,}931$ & $0{,}958$ & $+0{,}032$ \; $[+0{,}021\,;\,+0{,}046]$ \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\footnotesize Les $\Delta F$ sont calculés image par image avant d'être moyennés ; ils peuvent donc différer d'un millième de la différence des colonnes $F_\tau$ arrondies.
+\end{table}
+
+La figure~\ref{fig:ic} montre les mêmes écarts avec leur intervalle de confiance. Un point dont la barre ne croise pas la ligne $0$ correspond à un gain significatif.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.88\linewidth, height=6.2cm,
+  xmin=0.4, xmax=5.1, ymin=-0.012, ymax=0.062,
+  xtick={1,2,3.7,4.7},
+  xticklabels={Plat,Pondéré,Plat,Pondéré},
+  ylabel={$\Delta F$ par rapport à Sobel},
+  ytick={0,0.02,0.04,0.06},
+  yticklabel style={/pgf/number format/fixed, /pgf/number format/precision=2},
+  ymajorgrids, grid style={gray!25},
+  tick label style={font=\small}, label style={font=\small},
+  scaled y ticks=false, clip=false]
+\addplot[dashed, black, domain=0.4:5.1] {0};
+\addplot[only marks, mark=*, mark size=2pt, black,
+  error bars/.cd, y dir=both, y explicit]
+  table[x=x, y=y, y error plus=ep, y error minus=em] {
+x    y      ep     em
+1    0.026  0.014  0.010
+2    0.033  0.014  0.011
+3.7  0.013  0.009  0.010
+4.7  0.032  0.014  0.011
+};
+\node[font=\small] at (axis cs:1.5,0.0575) {$\tau=4{,}3$};
+\node[font=\small] at (axis cs:4.2,0.0575) {$\tau=2$};
+\end{axis}
+\end{tikzpicture}
+\caption{Gain $\Delta F$ du tropical sur Sobel (points) et intervalle de confiance à $95\,\%$ (barres), sur les 100 images de test.}
+\label{fig:ic}
+\end{figure}
+
+\subsection{Effet du niveau de bruit}
+
+Nous séparons les 100 images de test en deux groupes selon le bruit : 52 images à bruit faible (écart-type $<14$) et 48 à bruit fort ($\ge14$).
+
+\begin{table}[!ht]
+\centering
+\caption{Gain $\Delta F$ sur Sobel selon le niveau de bruit.}
+\label{tab:bruit}
+\begin{tabular}{llcc}
+\toprule
+$\tau$ & Opérateur & Bruit $<14$ & Bruit $\ge14$ \\
+\midrule
+\multirow{2}{*}{$4{,}3$}
+ & Tropical plat    & $+0{,}023\ [+0{,}013\,;+0{,}035]$ & $+0{,}030\ [+0{,}012\,;+0{,}055]$ \\
+ & Tropical pondéré & $+0{,}030\ [+0{,}019\,;+0{,}044]$ & $+0{,}036\ [+0{,}016\,;+0{,}062]$ \\
+\midrule
+\multirow{2}{*}{$2$}
+ & Tropical plat    & $+0{,}026\ [+0{,}015\,;+0{,}039]$ & $\mathbf{-0{,}002}\ [-0{,}016\,;+0{,}012]$ \\
+ & Tropical pondéré & $+0{,}034\ [+0{,}022\,;+0{,}050]$ & $+0{,}030\ [+0{,}011\,;+0{,}055]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+À $\tau=2$ avec un bruit fort, le tropical plat n'est plus meilleur que Sobel (l'intervalle contient $0$). Le tropical pondéré garde un gain net dans tous les cas.
+
+\Needspace{10\baselineskip}
+\subsection{Image par image}
+
+Sur les 100 images de test, le tropical bat Sobel (score $F$ strictement plus grand) :
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+ & $\tau=4{,}3$ & $\tau=2$ \\
+\midrule
+Tropical plat & 51 images & 66 images \\
+Tropical pondéré & 55 images & 62 images \\
+\bottomrule
+\end{tabular}
+\end{center}
+Le gain moyen ne vient donc pas de quelques images exceptionnelles, mais il n'est pas non plus présent sur toutes les images.
+
+\subsection{Un exemple}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth]{exemple.png}
+\caption{Première image de test ($\tau=2$ px). De gauche à droite : image bruitée, vérité terrain, Sobel, tropical plat, tropical pondéré. Les trois méthodes ratent le contour du rectangle central, dont le contraste est trop faible. Sur cette image précise, Sobel fait légèrement mieux ($F=0{,}928$ contre $0{,}921$ pour les deux autres) : l'exemple illustre la forme des résultats, pas l'avantage moyen.}
+\label{fig:exemple}
+\end{figure}
+
+Sur cette image, les trois méthodes détectent un nombre de pixels comparable (378, 379 et 384) pour 388 pixels du vrai contour. Le tropical ne gagne donc pas en dessinant des contours plus épais.
+
+%-------------------------------------------------------------------
+\section{Interprétation}
+
+\paragraph{Le gain vient du rappel.} La précision $P$ est déjà proche de $1$ pour les trois opérateurs. Ce qui change est $R$ : à $\tau=2$, il passe de $0{,}887$ (Sobel) à $0{,}931$ (tropical pondéré). Le tropical retrouve davantage de pixels du vrai contour, là où Sobel en coupe plus souvent. À $\tau=2$, le tropical plat perd un peu de précision ($0{,}967$ contre $0{,}982$).
+
+\paragraph{Pourquoi le tropical retrouve plus de contours.} Après le lissage, un saut de niveau de gris est devenu une rampe. Sobel mesure la pente locale de cette rampe. Le gradient tropical mesure $\max-\min$ sur toute la fenêtre, donc la variation \emph{cumulée} sur $2r+1$ pixels. C'est le résultat (a) : $\TG\approx 2r\norm{\nabla I}{1}$. Pour un contour faible, le signal tropical grandit avec la fenêtre alors que la pente locale reste petite, ce qui permet de garder ce contour sans trop baisser le seuil.
+
+\paragraph{Pourquoi les poids aident quand il y a du bruit.} Le résultat (b) annonce un défaut du tropical plat : il réagit fortement au bruit. On le voit à $\tau=2$ sur les images très bruitées, où son avantage disparaît ($-0{,}002$). Le tropical pondéré garde $+0{,}030$ dans ce cas. Nous l'expliquons par les poids négatifs : un pixel éloigné ne compte que s'il dépasse nettement les autres, ce qui limite l'effet d'une valeur aberrante. Cette explication est cohérente avec les chiffres, mais nous n'avons pas fait d'expérience qui sépare l'effet des poids de l'effet de la fenêtre plus grande ($7\times7$ au lieu de $3\times3$).
+
+À $\tau=4{,}3$, en revanche, le tropical plat gagne aussi en présence de bruit fort ($+0{,}030$). Une tolérance plus large pardonne des détections un peu décalées : la faiblesse (b) ne se voit que quand on est exigeant sur la position.
+
+\paragraph{Lien avec (c).} La stabilité garantit qu'un petit bruit ne change la réponse que d'une quantité bornée. Combinée au lissage, elle va dans le sens de la robustesse observée, mais elle ne suffit pas à expliquer à elle seule les écarts mesurés.
+
+%-------------------------------------------------------------------
+\section{Limites de l'étude}
+
+\begin{itemize}
+  \item \textbf{Données synthétiques.} Les images sont constantes par morceaux avec des contours nets, ce qui est le cas favorable à un opérateur $\max-\min$. Les scores absolus ($F\approx0{,}93$ à $0{,}98$) sont bien plus élevés que ce qu'on obtient sur de vraies photos et ne sont \emph{pas comparables} à ceux de BSDS500. D'après l'énoncé du projet, sur BSDS500 l'écart n'est pas significatif à $\tau=4{,}3$, ce qui donne une hypothèse H1 \og mitigée \fg.
+  \item \textbf{Plus de paramètres pour le tropical pondéré.} Il a $5$ paramètres réglés (contre $2$ pour Sobel et le tropical plat). C'est un avantage de départ. Le test sur des images jamais vues limite le risque de sur-apprentissage, mais ne supprime pas cette différence.
+  \item \textbf{Seuil au bord de la grille.} Le tropical pondéré choisit $s=0{,}02$, la plus petite valeur essayée. Une grille plus fine pourrait augmenter légèrement son score, ce qui irait dans le sens de H1.
+  \item \textbf{Direction empruntée à Sobel.} L'amincissement du tropical utilise la direction de Sobel. On compare donc la force du contour, pas une chaîne entièrement tropicale.
+  \item \textbf{Appariement simplifié et un seul tirage de données.} Les graines sont fixes, nous n'avons pas répété l'expérience avec d'autres jeux d'entraînement.
+\end{itemize}
+
+%-------------------------------------------------------------------
+\section{Conclusion}
+
+\begin{center}
+\setlength{\fboxsep}{8pt}\fbox{\parbox{0.92\linewidth}{%
+\textbf{Sur images synthétiques à vérité terrain exacte, H1 est soutenue.}
+Avec des paramètres réglés sur 40 images et testés sur 100 images jamais vues :
+\begin{itemize}
+  \item le \textbf{tropical pondéré} améliore le score de façon significative : $\Delta F=+0{,}033$ à $\tau=4{,}3$ et $+0{,}032$ à $\tau=2$, avec des intervalles qui ne contiennent pas $0$ ;
+  \item le \textbf{tropical plat} gagne moins ($+0{,}026$ et $+0{,}013$), et à $\tau=2$ il ne gagne plus sur les images très bruitées, comme le laissait prévoir le résultat (b).
+\end{itemize}
+}}
+\end{center}
+
+Le gain vient surtout du rappel, et les poids semblent importer plus que le simple fait de remplacer la somme par un maximum. Comme les images sont synthétiques, nous ne pouvons pas conclure pour les images naturelles. La conclusion prudente est que \emph{le gradient tropical pondéré est au moins aussi précis que Sobel, et meilleur sur des contours nets et bruités}.
+
+%-------------------------------------------------------------------
+\section{Reproduire les résultats}
+
+Le code de H1 est dans le dépôt du projet.
+\begin{itemize}
+  \item \texttt{h1.cpp} : vérifications mathématiques, réglage, test, bootstrap ;
+  \item \texttt{include/utils/metrics.h} : calcul de $P$, $R$, $F_\tau$ ;
+  \item \texttt{include/utils/synthetic.h} : génération des images synthétiques ;
+  \item \texttt{include/method/tropical.h} et \texttt{sobel.h} : les deux opérateurs ;
+  \item \texttt{results/h1/} : sortie complète (\texttt{output.txt}) et score de chaque image de test (fichiers \texttt{.csv}).
+\end{itemize}
+Compilation et exécution (environ 9 minutes sur un seul c\oe ur, résultats identiques à chaque fois) :
+\begin{center}
+\texttt{g++ -std=c++17 -O2 h1.cpp -o h1 \quad \&\& \quad ./h1}
+\end{center}
+
+\begin{thebibliography}{9}
+\bibitem{sobel} I.~Sobel et G.~Feldman, \emph{A 3x3 isotropic gradient operator for image processing}, 1968.
+\bibitem{beucher} S.~Beucher et C.~Lantuéjoul, \emph{Use of watersheds in contour detection}, 1979.
+\bibitem{maragos} P.~Maragos, V.~Charisopoulos et E.~Theodosis, \emph{Tropical geometry and machine learning}, Proceedings of the IEEE 109(5), 2021.
+\bibitem{bsds} P.~Arbeláez, M.~Maire, C.~Fowlkes et J.~Malik, \emph{Contour detection and hierarchical image segmentation}, IEEE TPAMI 33(5), 2011.
+\end{thebibliography}
+
+\end{document}
