@@ -1,4 +1,5 @@
 #include "include/utils/include.h"
+#include "include/method/separable.h"
 #include <algorithm>
 #include <chrono>
 #include <iomanip>
@@ -49,15 +50,27 @@ int runBenchmark(const std::string& input, int runs)
     std::cout << "image " << gray.getWidth() << "x" << gray.getHeight()
               << ", " << runs << " executions, mediane\n\n";
 
-    // A egalite : meme squelette (neighborhood), fenetre 3x3, 2 passes, bord de 1 pixel
+    std::cout << "Generique vs generique (fenetre 3x3)\n";
     printRow("Sobel::magnitude (2 convolve 3x3 + hypot)",
              medianMs([&] { return Sobel::magnitude(smooth); }, runs), pixels);
     printRow("Tropical::gradientSameSkeleton (3x3)",
              medianMs([&] { return Tropical::gradientSameSkeleton(smooth, u, 3); }, runs), pixels);
 
-    // Reference seulement : le tropical du depot (fenetre 7x7 parcourue, 9 pixels utilises)
+    std::cout << "\nOptimise vs optimise (separabilite, fenetre 3x3)\n";
+    printRow("SobelSep::magnitude (separable)",
+             medianMs([&] { return SobelSep::magnitude(smooth); }, runs), pixels);
+    printRow("TropicalSep::gradient (3x3)",
+             medianMs([&] { return TropicalSep::gradient(smooth, {u[0], u[1]}); }, runs), pixels);
+
+    std::cout << "\nComparaison tropicale sur fenetre 7x7 plate\n";
+    // Reference du depot : parcours 7x7, mais seuls 9 pixels sont actifs avec u.
     printRow("Tropical::gradient du depot (fenetre 7x7)",
              medianMs([&] { return Tropical::gradient(smooth, u); }, runs), pixels);
+    // Comparaison directe/separable avec le meme support plat 7x7.
+    printRow("Tropical::gradient (7x7 plat)",
+             medianMs([&] { return Tropical::gradient(smooth, {0.0, 0.0, 0.0, 0.0}); }, runs), pixels);
+    printRow("TropicalSep::gradient (7x7 plat)",
+             medianMs([&] { return TropicalSep::gradient(smooth, {0.0, 0.0, 0.0, 0.0}); }, runs), pixels);
     return 0;
 }
 
