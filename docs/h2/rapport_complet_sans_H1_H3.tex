@@ -1,0 +1,1587 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\IfFileExists{french.ldf}{\usepackage[french]{babel}}{\usepackage[english]{babel}\babelprovide[import,main]{french}}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx,booktabs,array,calc,float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newtheorem{theoreme}{Théorème}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}
+\setlength{\emergencystretch}{3em}
+\renewcommand{\arraystretch}{1.15}
+\title{\bfseries Détection de contours par l'algèbre tropicale}
+\author{Erdor \\ RAMANDIAMANANA Iavonirina Ambinintsoa (Hypothèse 2)}
+\date{12 décembre 2026}
+\setcounter{tocdepth}{2}
+\begin{document}
+\maketitle
+\tableofcontents
+\let\oldsection\section
+\renewcommand{\section}{\clearpage\oldsection}
+\hypertarget{introduction-et-cadre-commun}{%
+\section{Introduction et cadre
+commun}\label{introduction-et-cadre-commun}}
+
+\hypertarget{contexte-historique}{%
+\subsection{Contexte historique}\label{contexte-historique}}
+
+Un contour est une variation brusque d'intensité entre des
+pixels voisins. Détecter un contour revient donc à estimer
+une dérivée de l'image. Une image numérique est un tableau
+discret : on remplace la dérivée par une différence finie.
+
+En 1963, Lawrence Roberts propose l'un des premiers
+détecteurs fondés sur ce principe (Roberts, 1963). Il
+calcule deux différences diagonales, qui mesurent la
+variation le long de deux axes à 45° :
+
+\[G_x = I(x,y) - I(x+1,y+1), \qquad G_y = I(x+1,y) - I(x,y+1).\]
+
+Chaque différence ne porte que sur deux pixels et aucun
+lissage ne précède le calcul. Un faible bruit suffit alors à
+créer un faux contour, même après seuillage.
+
+Sobel et Feldman (1968) puis Prewitt (1970) passent à des
+noyaux \(3\times 3\) qui lissent avant de dériver. Chaque
+noyau calcule la différence entre deux colonnes (ou deux
+lignes) opposées, après avoir moyenné les pixels le long du
+bord. La moyenne est uniforme, de poids (1, 1, 1), chez
+Prewitt. Elle est pondérée, de poids (1, 2, 1), chez Sobel :
+le pixel central compte davantage, ce qui approche un
+lissage gaussien.
+
+Marr et Hildreth (1980) détectent les contours aux passages
+par zéro du laplacien d'une image lissée par une gaussienne.
+Canny (1986) cherche l'opérateur qui optimise des critères
+de détection, de localisation et de réponse unique, puis
+ajoute l'amincissement des contours et un seuillage par
+hystérésis. Toutes ces méthodes reposent sur des filtres
+linéaires, c'est-à-dire sur des sommes pondérées de pixels.
+
+La morphologie mathématique suit une autre voie. Matheron et
+Serra la développent à partir de la fin des années 1960 à
+l'École des mines de Paris (Matheron, 1975 ; Serra, 1982).
+Elle remplace la somme pondérée par des opérations d'ordre :
+le maximum et le minimum sur un voisinage, appelés
+dilatation et érosion. Leur différence, le gradient
+morphologique dit de Beucher, mesure le contraste local
+(Rivest, Soille et Beucher, 1993).
+
+L'algèbre tropicale donne un cadre commun à ces opérations
+d'ordre. Le semi-anneau max-plus remplace l'addition par le
+maximum et la multiplication par l'addition usuelle.
+Cuninghame-Green l'étudie dès les années 1960 pour modéliser
+des processus industriels (Cuninghame-Green, 1979). Le
+qualificatif « tropical » rend hommage à Imre Simon,
+informaticien d'origine hongroise installé au Brésil (Pin,
+1998). Une dilatation est une convolution dans ce
+semi-anneau, et l'érosion en est la forme duale (Maragos,
+2013 ; Kahra et Breuß, 2023).
+
+Ce document compare deux gradients sur une même chaîne de
+détection : le gradient linéaire de Sobel et le gradient
+tropical, obtenu par dilatation et érosion.
+
+\hypertarget{hypothuxe8ses-uxe9tudiuxe9es}{%
+\subsection{Hypothèses
+étudiées}\label{hypothuxe8ses-uxe9tudiuxe9es}}
+
+Le projet évalue l'effet de l'algèbre tropicale sur la
+détection de contours. Il teste trois hypothèses :
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{H1} : la précision de la détection ;
+\item
+  \textbf{H2} : le coût de calcul ;
+\item
+  \textbf{H3} : l'efficacité en données d'entraînement d'un
+  modèle.
+\end{itemize}
+
+Chaque hypothèse est traitée dans une section autonome. Le
+cadre commun fixe les notations et définit les deux
+opérateurs comparés.
+
+\hypertarget{notations-et-fenuxeatres}{%
+\subsection{Notations et
+fenêtres}\label{notations-et-fenuxeatres}}
+
+Une image en niveaux de gris est une fonction discrète : à
+chaque pixel de coordonnées \((x, y)\), elle associe une
+intensité réelle.
+
+\[I:\Omega\subset\mathbb Z^2\longrightarrow\mathbb R, \qquad (x,y)\longmapsto I(x,y).\]
+
+On note \(H\) la hauteur de l'image, \(W\) sa largeur et
+\(N = HW\) le nombre de pixels.
+
+Un opérateur local calcule la valeur de chaque pixel à
+partir de ses voisins. Les voisins sont repérés par des
+décalages, pris dans une fenêtre carrée de largeur
+\(k = 2r + 1\). La largeur \(k\) est impaire et \(r\)
+désigne le rayon. L'ensemble des décalages est
+
+\[\mathcal W_k = \{-r,\ldots,r\}\times\{-r,\ldots,r\}.\]
+
+Il contient \(k^2\) positions. On note \(m = k^2\) le nombre
+de valeurs examinées par fenêtre.
+
+Une fenêtre rectangulaire est un produit cartésien
+\(\mathcal W = \mathcal W_x \times \mathcal W_y\), avec
+\(k_x\) décalages horizontaux et \(k_y\) décalages
+verticaux. Le cas carré correspond à \(k_x = k_y = k\).
+Chaque décalage horizontal se combine alors avec chaque
+décalage vertical. Le mot « rectangulaire » qualifie ici le
+support des décalages, non le tableau qui stocke l'image.
+Cette propriété permet la séparabilité, utilisée dans H2.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/figure1.pdf}
+
+\caption{Fenêtre carrée $k \times  k$ et ses décalages horizontaux et verticaux.}
+\end{figure}
+
+\hypertarget{lopuxe9rateur-de-sobel}{%
+\subsection{L'opérateur de
+Sobel}\label{lopuxe9rateur-de-sobel}}
+
+Pour une image continue, la variation de l'intensité
+s'exprime par le gradient, qui rassemble les deux dérivées
+partielles :
+
+\[\nabla I(x,y)=\begin{pmatrix}\dfrac{\partial I}{\partial x}(x,y)\\[2mm]\dfrac{\partial I}{\partial y}(x,y)\end{pmatrix}.\]
+
+La première composante mesure la variation horizontale, la
+seconde la variation verticale. Une image numérique ne
+fournit pas ces dérivées. Sobel et Feldman les approchent
+par des différences finies pondérées sur un voisinage
+\(3\times 3\) (Sobel et Feldman, 1968). Les noyaux du projet
+sont
+
+\[K_x=\frac18\begin{pmatrix}-1&0&1\\-2&0&2\\-1&0&1\end{pmatrix},\qquad K_y=K_x^{\mathsf T}.\]
+
+Les composantes estimées sont \(g_x = K_x \star I\) et
+\(g_y = K_y \star I\), où \(\star\) désigne l'application
+locale du masque à l'image. Selon qu'on adopte la
+convolution stricte ou la corrélation, le signe d'une
+composante peut s'inverser. La norme du gradient n'en dépend
+pas.
+
+Un contour est une variation forte, quelle que soit sa
+direction. On résume donc le couple \((g_x, g_y)\) par sa
+norme euclidienne :
+
+\[G_S(x,y)=\sqrt{g_x(x,y)^2+g_y(x,y)^2}.\]
+
+La direction du gradient est l'angle
+\(\theta = \operatorname{atan2}(g_y, g_x)\). La chaîne de
+détection l'utilise pour amincir les contours.
+
+\hypertarget{lalguxe8bre-tropicale-et-la-morphologie-mathuxe9matique}{%
+\subsection{L'algèbre tropicale et la morphologie
+mathématique}\label{lalguxe8bre-tropicale-et-la-morphologie-mathuxe9matique}}
+
+\hypertarget{le-semi-anneau-max-plus}{%
+\subsubsection{Le semi-anneau
+max-plus}\label{le-semi-anneau-max-plus}}
+
+Une convolution linéaire combine deux opérations : elle
+multiplie les pixels par des coefficients, puis elle
+additionne les produits. L'algèbre tropicale garde cette
+structure et change les deux opérations. Elle pose
+\(a \oplus b = \max (a, b)\) et \(a \otimes b = a + b\).
+L'élément neutre de \(\oplus\) est \(-\infty\), car
+\(\max (a, -\infty ) = a\). L'élément neutre de \(\otimes\)
+est 0, car \(a + 0 = a\). La distributivité subsiste :
+
+\[a\otimes(b\oplus c)=a+\max(b,c)=\max(a+b,\,a+c)=(a\otimes b)\oplus(a\otimes c).\]
+
+Dans la convolution, la somme des produits
+\(K(y)\cdot I(x-y)\) devient ainsi un maximum de sommes
+\(b(y) + I(x-y)\). On obtient la dilatation pondérée par la
+fonction de poids \(b\) (Serra, 1982 ; Maragos, 2013) :
+
+\[\boxed{\delta_b(I)(x)=\max_{y\in\mathcal W_k}\bigl[I(x-y)+b(y)\bigr].}\]
+
+Le pixel \(x\) est celui où l'on calcule le résultat. Le
+décalage \(y\) parcourt la fenêtre, \(I(x-y)\) est
+l'intensité d'un voisin et \(b(y)\) le poids de ce décalage.
+On ajoute son poids à chaque voisin, puis on retient la plus
+grande valeur.
+
+Le semi-anneau min-plus, dual du précédent, donne l'érosion
+pondérée par une fonction de poids \(c\) :
+
+\[\boxed{\varepsilon_c(I)(x)=\min_{y\in\mathcal W_k}\bigl[I(x+y)-c(y)\bigr].}\]
+
+On soustrait son poids à chaque voisin, puis on retient la
+plus petite valeur. Les signes et les décalages suivent la
+convention morphologique du projet.
+
+Ces deux opérateurs ne calculent pas de dérivées partielles.
+Ils propagent des valeurs extrêmes du voisinage. Dans une
+image binaire, dont les pixels valent 0 ou 1, la dilatation
+agrandit les régions blanches et l'érosion les rétrécit. En
+niveaux de gris, la dilatation propage les grandes valeurs
+locales et l'érosion les petites.
+
+\hypertarget{gradient-tropical}{%
+\subsubsection{Gradient tropical}\label{gradient-tropical}}
+
+Sur un contour, l'intensité change fortement entre des
+pixels voisins. Pour détecter ce changement, on compare la
+plus grande et la plus petite valeur autour de chaque pixel.
+La dilatation fournit la première, l'érosion la seconde. Le
+gradient tropical est leur différence :
+
+\[\boxed{TG(I)(x)=\delta_b(I)(x)-\varepsilon_c(I)(x).}\]
+
+Le cas plat prend des poids nuls, \(b(y) = c(y) = 0\) sur
+toute la fenêtre. Il donne le gradient morphologique de
+Beucher (Rivest, Soille et Beucher, 1993) :
+
+\[\boxed{TG_0(I)(x)=\max_{y\in\mathcal W_k}I(x-y)-\min_{y\in\mathcal W_k}I(x+y).}\]
+
+Dans une zone uniforme, le maximum et le minimum sont égaux
+: le gradient est nul. Près d'un contour, leur écart
+augmente : le gradient est élevé. Il mesure un contraste
+local. Contrairement à Sobel, il n'approche pas les dérivées
+\(\partial I/\partial x\) et \(\partial I/\partial y\) et ne
+fournit aucune direction. On le compare à Sobel comme une
+autre méthode de détection des contours.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/figure2.pdf}
+
+\caption{Effet d'une dilatation, d'une érosion et du gradient tropical sur une forme claire.}
+\end{figure}
+
+\hypertarget{poids-de-la-fenuxeatre}{%
+\subsubsection{Poids de la
+fenêtre}\label{poids-de-la-fenuxeatre}}
+
+Le projet pondère la dilatation et l'érosion pour réduire
+l'influence des pixels éloignés. Le poids doit dépendre de
+la distance au centre sur chaque axe, avec le même profil
+horizontal et vertical, sans favoriser une direction. On
+pose donc
+
+\[b(y_1,y_2)=u(|y_1|)+u(|y_2|),\]
+
+avec \(u(0) = 0\) et \(u \le 0\). Le poids est une somme,
+non un produit, parce que le produit du semi-anneau max-plus
+est l'addition. Une somme de deux profils est l'analogue
+tropical d'un noyau séparable \(\varphi (y_1)\psi (y_2)\).
+La fenêtre du projet a pour largeur \(k = 7\), soit
+\(r = 3\). Les trois valeurs \(u(1)\), \(u(2)\) et \(u(3)\)
+sont les paramètres libres. La dilatation et l'érosion
+partagent le même poids : \(c = b\). Le cas plat correspond
+à \(u = 0\).
+
+La fenêtre \(7\times 7\) contient aussi les fenêtres plus
+petites. On obtient une fenêtre plate \(3\times 3\) en
+posant \(u(0) = u(1) = 0\) et \(u(t) = -\infty\) pour
+\(t \ge 2\). Comme \(-\infty\) est neutre pour le maximum,
+les pixels correspondants n'interviennent plus.
+
+\hypertarget{chauxeene-de-duxe9tection-commune}{%
+\subsection{Chaîne de détection
+commune}\label{chauxeene-de-duxe9tection-commune}}
+
+Les deux méthodes s'insèrent dans la même chaîne :
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  conversion de l'image en niveaux de gris ;
+\item
+  lissage gaussien \((\sigma = 1)\) pour réduire le bruit ;
+\item
+  calcul du gradient, par Sobel ou par l'opérateur tropical
+  ;
+\item
+  amincissement des contours par suppression des non-maxima
+  ;
+\item
+  seuillage relatif, à 20 \% du maximum.
+\end{enumerate}
+
+Seule l'étape 3 change. L'amincissement utilise la direction
+du gradient de Sobel pour les deux méthodes, puisque le
+gradient tropical n'a pas de direction.
+
+\hypertarget{ruxe9capitulatif-des-notations}{%
+\subsection{Récapitulatif des
+notations}\label{ruxe9capitulatif-des-notations}}
+
+\begin{center}
+\begin{tabular}{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.2131}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.7869}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Notation
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Signification
+\end{minipage} \\
+\midrule\noalign{}
+\(I(x,y)\) & Intensité du pixel \((x, y)\) \\
+\(H\), \(W\), \(N = HW\) & Hauteur, largeur et nombre de
+pixels de l'image \\
+\(k = 2r + 1\), \(r\) & Largeur (impaire) et rayon de la
+fenêtre \\
+\(\mathcal W_k\) & Ensemble des décalages de la fenêtre
+carrée \\
+\(K_x\), \(K_y\) & Noyaux horizontal et vertical de Sobel \\
+\(g_x\), \(g_y\) & Composantes estimées du gradient \\
+\(G_S\) & Magnitude du gradient de Sobel \\
+\(\oplus\), \(\otimes\) & Maximum et addition usuelle du
+semi-anneau max-plus \\
+\(\delta _b\), \(\varepsilon _c\) & Dilatation et érosion
+pondérées \\
+\(\mathit{TG}\), \(\mathit{TG}_0\) & Gradient tropical et sa
+forme plate \\
+\(u\) & Profil unidimensionnel des poids,
+\(b(y_1,y_2)=u(\lvert y_1\rvert)+u(\lvert y_2\rvert)\) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Les notations propres au coût de calcul
+\((A, M, C, R, \Theta )\) sont introduites dans la section
+H2.
+
+\hypertarget{hypothuxe8se-2-h2}{%
+\section{Hypothèse 2 (H2)}\label{hypothuxe8se-2-h2}}
+
+\hypertarget{uxe9noncuxe9-motivation-et-puxe9rimuxe8tre}{%
+\subsection{Énoncé, motivation et
+périmètre}\label{uxe9noncuxe9-motivation-et-puxe9rimuxe8tre}}
+
+La motivation de H2 est l'absence de multiplication dans le
+gradient tropical. Cet opérateur n'utilise que des
+additions, des maximums et des minimums, alors que les
+filtres linéaires multiplient chaque pixel par un
+coefficient. On peut en déduire que le gradient tropical
+coûte moins cher à calculer. L'argument est incomplet :
+l'absence de multiplication ne garantit pas une meilleure
+performance. Il faut comparer l'ensemble des opérations de
+chaque méthode, d'abord dans leur formulation
+générique\footnote{Le mot générique désigne ici l'application directe
+des formules sur toute la fenêtre, sans exploiter les zéros, les
+symétries, les décalages binaires ni la séparabilité. La
+complexité asymptotique s'exprime avec la notation
+\(\Theta (\cdot )\), en fonction du nombre de pixels \(N\) et
+de la largeur \(k\) de la fenêtre.},
+puis après optimisation.
+
+\begin{samepage}
+L'hypothèse s'énonce ainsi :
+
+\begin{quote}
+\textbf{H2 --- Le gradient tropical est moins coûteux à
+calculer que le gradient de Sobel.}
+\end{quote}
+\end{samepage}
+
+L'objectif principal de H2 est le coût computationnel. La
+section le complète par une analyse numérique : l'erreur
+d'arrondi que génère le calcul de chaque opérateur. Elle ne
+s'appuie sur aucun résultat des autres hypothèses et ne
+mesure pas la qualité des contours. Elle compare uniquement
+des propriétés du calcul : nombres d'opérations, complexités
+asymptotiques, erreurs d'arrondi et temps d'exécution.
+
+L'étude suit quatre étapes :
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Méthodes génériques.} On implémente directement
+  les deux méthodes, sans optimisation.
+\item
+  \textbf{Méthodes optimisées.} On exploite les propriétés
+  mathématiques qui réduisent le nombre d'opérations. Les
+  deux méthodes en admettent.
+\item
+  \textbf{Erreur numérique.} On compare les erreurs
+  d'arrondi que génèrent les deux calculs.
+\item
+  \textbf{Théorie et pratique.} La version programmée
+  suit-elle le dénombrement théorique ?
+\end{enumerate}
+
+\hypertarget{conventions-de-comptage}{%
+\subsection{Conventions de
+comptage}\label{conventions-de-comptage}}
+
+Quatre types d'opérations sont comptés.
+
+\begin{center}
+\begin{tabular}{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.0909}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3117}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.5974}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Symbole
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Opération
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Exemple
+\end{minipage} \\
+\midrule\noalign{}
+\(A\) & Addition ou soustraction & \(a + b\), \(a - b\) \\
+\(M\) & Multiplication & \(ab\) \\
+\(C\) & Comparaison & \(a > b\) ; recherche d'un maximum ou
+d'un minimum \\
+\(R\) & Racine carrée & \(\sqrt a\) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Les règles de comptage sont les suivantes.
+
+\begin{itemize}
+\tightlist
+\item
+  Une somme de \(m\) termes demande \(m - 1\) additions. Le
+  premier terme sert de valeur de départ.
+\item
+  Un maximum ou un minimum de \(m\) valeurs demande
+  \(m - 1\) comparaisons. La première valeur sert de départ.
+\item
+  On compte les opérations qui appliquent les poids. Dans le
+  cas plat, on compte d'abord \(I + 0\) et \(I - 0\), puis
+  on indique l'économie obtenue en les supprimant.
+\item
+  On compte les opérations pour un pixel intérieur. Les
+  bords sont traités de la même façon par les deux méthodes.
+  Ils changent les constantes, non la complexité pour une
+  grande image.
+\item
+  Le modèle ne compte que les calculs. Les accès mémoire,
+  les allocations et les transferts avec le cache relèvent
+  de la partie pratique.
+\end{itemize}
+
+\hypertarget{couxfbt-de-sobel}{%
+\subsection{Coût de Sobel}\label{couxfbt-de-sobel}}
+
+\hypertarget{couxfbt-dune-convolution-guxe9nuxe9rique}{%
+\subsubsection{Coût d'une convolution
+générique}\label{couxfbt-dune-convolution-guxe9nuxe9rique}}
+
+Un noyau \(K\) de taille \(k\times k\) s'applique en chaque
+pixel par une somme de \(k^2\) produits entre ses
+coefficients et les pixels de la fenêtre :
+
+\[(K\star I)(x,y)=\sum_{(i,j)\in\mathcal W_k}K(i,j)\,I(x-i,\,y-j),\]
+
+à une convention de signe près. Dans une convolution dense
+générique, chaque terme est une multiplication. Le premier
+produit initialise la somme, et les \(k^2 - 1\) produits
+restants s'y ajoutent. Le coût d'une convolution est donc
+
+\[\boxed{k^2\,M+(k^2-1)\,A.}\]
+
+Sobel utilise deux noyaux, un par composante. Pour les deux,
+le coût générique est \(M_S = 2k^2\) et
+\(A_S = 2(k^2 - 1)\). Avec \(k = 3\),
+
+\[\boxed{M_S=18,\qquad A_S=16.}\]
+
+Ce dénombrement ne concerne que les deux convolutions.
+
+\hypertarget{couxfbt-de-la-magnitude}{%
+\subsubsection{Coût de la
+magnitude}\label{couxfbt-de-la-magnitude}}
+
+La magnitude \(G_S\) combine \(g_x\) et \(g_y\). Elle
+demande, par pixel, deux multiplications (\(g_x^2\) et
+\(g_y^2\)), une addition pour leur somme et une racine
+carrée, soit \(2M + 1A + 1R\). On compte la magnitude, car elle fait partie du gradient. Le coût
+total de Sobel est donc
+
+\[\boxed{20M+17A+1R.}\]
+
+\hypertarget{suxe9parabilituxe9-des-noyaux-de-sobel}{%
+\subsubsection{Séparabilité des noyaux de
+Sobel}\label{suxe9parabilituxe9-des-noyaux-de-sobel}}
+
+Appliquer un noyau bidimensionnel de largeur \(k\) coûte
+\(k^2\) produits par pixel. Si le noyau est le produit
+extérieur de deux vecteurs, on l'applique en deux passes de
+\(k\) produits chacune. Un noyau est séparable lorsqu'il
+s'écrit
+
+\[K(i,j)=\varphi(i)\,\psi(j),\]
+
+où \(\varphi\) et \(\psi\) sont deux filtres
+unidimensionnels. Appliquer \(K\) revient alors exactement à
+appliquer \(\varphi\) dans une direction, puis \(\psi\) dans
+la direction perpendiculaire.
+
+Les noyaux de Sobel sont séparables (Wang, chap.~6). Le
+vecteur de lissage \(\ell = (1, 2, 1)^{\mathsf T}\) donne le
+poids 2 au pixel central et le poids 1 à ses deux voisins.
+Le vecteur de différence \(d = (-1, 0, 1)\) compare les
+intensités de part et d'autre du pixel et approche une
+variation dans une direction. Le produit extérieur de ces
+deux vecteurs redonne les noyaux du projet :
+
+\[K_x=\frac18\,\ell\,d=\frac18\begin{pmatrix}1\\2\\1\end{pmatrix}\begin{pmatrix}-1&0&1\end{pmatrix}=\frac18\begin{pmatrix}-1&0&1\\-2&0&2\\-1&0&1\end{pmatrix},\]
+
+\[K_y=\frac18\,d^{\mathsf T}\ell^{\mathsf T}=\frac18\begin{pmatrix}-1\\0\\1\end{pmatrix}\begin{pmatrix}1&2&1\end{pmatrix}=\frac18\begin{pmatrix}-1&-2&-1\\0&0&0\\1&2&1\end{pmatrix}.\]
+
+Sobel combine donc une différence finie dans la direction
+mesurée et un lissage dans la direction perpendiculaire.
+Cette combinaison explique la forme de ses noyaux.
+
+Pour l'écrire avec les pixels, on note \(x\) la coordonnée
+horizontale et \(y\) la coordonnée verticale, et on définit
+les différences centrées
+
+\[D_x(x,y)=I(x+1,y)-I(x-1,y),\qquad D_y(x,y)=I(x,y+1)-I(x,y-1).\]
+
+La composante horizontale s'obtient en lissant verticalement
+la différence horizontale. La composante verticale s'obtient
+en lissant horizontalement la différence verticale :
+
+\[g_x(x,y)=\frac18\bigl[D_x(x,y-1)+2D_x(x,y)+D_x(x,y+1)\bigr],\]
+
+\[g_y(x,y)=\frac18\bigl[D_y(x-1,y)+2D_y(x,y)+D_y(x+1,y)\bigr].\]
+
+Le facteur \(1/8\) normalise la réponse. Sur une image
+affine \(I(x,y) = ax + by + c\), on a \(D_x = 2a\). Le
+lissage vertical donne \(2a + 2\cdot (2a) + 2a = 8a\), et la
+division par 8 redonne \(g_x = a\). De même, \(g_y = b\).
+Les composantes estiment donc les pentes de l'image. Le
+facteur s'intègre à l'un des deux filtres unidimensionnels :
+il n'ajoute aucune passe.
+
+\hypertarget{couxfbt-apruxe8s-suxe9parabilituxe9}{%
+\subsubsection{Coût après
+séparabilité}\label{couxfbt-apruxe8s-suxe9parabilituxe9}}
+
+Chaque composante demande deux passes unidimensionnelles de
+longueur 3 : une différence, puis un lissage. Les deux
+composantes demandent donc quatre passes. Un filtre
+unidimensionnel dense de longueur \(k\) coûte
+\(kM + (k - 1)A\) par pixel. Quatre passes coûtent
+
+\[\boxed{4k\,M+4(k-1)\,A,}\]
+
+soit \(12M + 8A\) pour \(k = 3\). Le facteur \(1/8\) est
+inclus dans l'un des filtres de chaque composante. En
+ajoutant la magnitude \((2M + 1A + 1R)\), le calcul complet
+du gradient coûte
+
+\[\boxed{14M+9A+1R.}\]
+
+Ce dénombrement garde des filtres unidimensionnels denses.
+On peut encore tirer parti des coefficients \(-1\), 0, 1 et
+2. Le filtre \(d = (-1, 0, 1)\) ne demande qu'une
+soustraction : le terme nul disparaît et les coefficients
+\(\pm 1\) n'exigent aucune multiplication. Le filtre
+\(\ell = (1, 2, 1)\) demande deux additions et une
+multiplication par 2. Les quatre passes coûtent alors
+\(2M + 6A\), et le calcul complet coûte
+
+\[4M+7A+1R,\]
+
+hors normalisation par \(1/8\). Conserver cette
+normalisation ajoute une multiplication. La multiplication
+par 2 se remplace elle-même par une addition \(x + x\), ou
+par un décalage binaire en arithmétique entière. Les passes
+de filtrage n'utilisent alors plus aucune multiplication, et
+le calcul complet coûte \(2M + 9A + 1R\) : il ne reste que
+les deux carrés de la magnitude.
+
+Pour une famille de filtres séparables de longueur \(k\), le
+coût sur une image de \(N\) pixels est
+
+\[\boxed{T_{S,\mathrm{sep}}(N,k)=\Theta(Nk).}\]
+
+Le noyau de Sobel fixe \(k = 3\). La complexité en fonction
+du nombre de pixels est alors \(\Theta (N)\).
+
+\hypertarget{couxfbt-de-lapproche-tropicale}{%
+\subsection{Coût de l'approche
+tropicale}\label{couxfbt-de-lapproche-tropicale}}
+
+\hypertarget{rappel-du-gradient-tropical}{%
+\subsubsection{Rappel du gradient
+tropical}\label{rappel-du-gradient-tropical}}
+
+Le gradient tropical est la différence d'une dilatation et
+d'une érosion pondérées, définies dans le cadre commun. On
+rappelle ces définitions, car le dénombrement s'appuie sur
+elles. La fenêtre \(\mathcal W_k\) est carrée, de largeur
+impaire \(k\) :
+
+\[\delta_b(I)(x)=\max_{y\in\mathcal W_k}\bigl[I(x-y)+b(y)\bigr],\qquad \varepsilon_c(I)(x)=\min_{y\in\mathcal W_k}\bigl[I(x+y)-c(y)\bigr],\qquad TG=\delta_b-\varepsilon_c.\]
+
+Le cas plat correspond à \(b = c = 0\).
+
+\hypertarget{couxfbt-guxe9nuxe9rique}{%
+\subsubsection{Coût
+générique}\label{couxfbt-guxe9nuxe9rique}}
+
+Posons \(m = k^2\). Une dilatation évalue \(m\) candidats
+\(I(x-y) + b(y)\). Elle demande \(m\) additions pour
+appliquer les poids et \(m - 1\) comparaisons pour
+sélectionner le maximum. Une érosion évalue de même \(m\)
+candidats \(I(x+y) - c(y)\). Elle demande \(m\)
+soustractions et \(m - 1\) comparaisons. Le gradient
+soustrait enfin l'érosion de la dilatation, ce qui ajoute
+une soustraction. Le coût par pixel est donc
+
+\[\boxed{A_T=2k^2+1,\qquad C_T=2(k^2-1).}\]
+
+Pour une fenêtre \(3\times 3\), on a \(k = 3\) et \(m = 9\).
+Le tableau détaille le décompte.
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule\noalign{}
+Étape & Additions \(/\) soustractions & Comparaisons \\
+\midrule\noalign{}
+Dilatation & 9 & 8 \\
+Érosion & 9 & 8 \\
+Différence finale & 1 & 0 \\
+\textbf{Total} & \textbf{19} & \textbf{16} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Le coût générique est donc
+
+\[\boxed{19A+16C.}\]
+
+Dans le cas plat, les poids sont nuls et les candidats
+s'écrivent \(I + 0\) pour la dilatation, \(I - 0\) pour
+l'érosion. Le comptage générique les compte d'abord, et le
+résultat reste \(19A + 16C\). On constate ensuite que
+\(I + 0 = I\) et \(I - 0 = I\). Les 18 additions ou
+soustractions liées aux poids nuls se suppriment. Le coût du
+gradient tropical plat devient
+
+\[\boxed{1A+16C.}\]
+
+Cette présentation sépare le calcul générique de la
+simplification propre au cas plat, au lieu de supprimer les
+opérations dès le départ.
+
+Pour une fenêtre pondérée \(7\times 7\), on a \(k = 7\) et
+\(m = 49\). Le calcul direct demande
+\(A_T = 2\cdot 49 + 1 = 99\) additions ou soustractions et
+\(C_T = 2(49 - 1) = 96\) comparaisons :
+
+\[\boxed{99A+96C=195\ \text{opérations élémentaires.}}\]
+
+Un décompte à deux opérations par candidat donnerait 196
+pour les 98 candidats. Il compte 98 comparaisons au lieu de
+96, puisque le premier candidat de chaque extremum
+initialise le résultat, et il omet la soustraction finale.
+Ce total n'est pas retenu.
+
+\hypertarget{poids-additivement-suxe9parables}{%
+\subsubsection{Poids et fenêtre séparables}\label{poids-additivement-suxe9parables}}
+
+Le noyau de Sobel se factorise en un produit
+\(\varphi (i)\psi (j)\), comme on l'a vu plus haut. Le
+gradient tropical a une propriété analogue. Dans le
+semi-anneau max-plus, le produit est l'addition : un poids se
+factorise donc en une somme. On suppose
+
+\[\boxed{b(y_1,y_2)=p(y_1)+q(y_2),\qquad c(y_1,y_2)=s(y_1)+t(y_2).}\]
+
+On suppose aussi que la fenêtre est un produit cartésien
+\(\mathcal W=\mathcal W_x\times\mathcal W_y\). Tout décalage
+horizontal de \(\mathcal W_x\) se combine alors avec tout
+décalage vertical de \(\mathcal W_y\). La fenêtre carrée
+\(7\times 7\) convient : elle contient les 49 couples
+\((y_1,y_2)\) avec \(y_1,y_2\in\{-3,\dots,3\}\). Un disque ou
+une croix n'est pas, en général, un produit cartésien : ce
+qui suit ne s'y applique pas automatiquement.
+
+Le projet choisit
+\(b(y_1,y_2)=u(\lvert y_1\rvert )+u(\lvert y_2\rvert )\),
+donc \(p=q=u(\lvert\cdot\rvert )\). Le même profil sert dans
+les deux directions. La condition \(u\le 0\) est un choix de
+modélisation, et la preuve ne l'utilise pas. Si \(b=c\), les
+mêmes profils servent pour la dilatation et l'érosion.
+
+\hypertarget{suxe9parabilituxe9-de-la-dilatation}{%
+\subsubsection{Séparabilité de la dilatation et de
+l'érosion}\label{suxe9parabilituxe9-de-la-dilatation}}
+
+L'idée est de fixer \(y_2\) et de maximiser d'abord sur
+\(y_1\). Le terme \(q(y_2)\) ne dépend pas de \(y_1\) : il
+sort du maximum intérieur, car ajouter une constante commute
+avec le maximum. Pour la dilatation,
+
+\[\delta_b(I)(x_1,x_2)=\max_{y_2\in\mathcal W_y}\Bigl[q(y_2)+\max_{y_1\in\mathcal W_x}\bigl(I(x_1-y_1,\,x_2-y_2)+p(y_1)\bigr)\Bigr].\]
+
+Le maximum intérieur est une dilatation horizontale de poids
+\(p\). Notons \(J\) son résultat. L'expression extérieure est
+alors une dilatation verticale de poids \(q\) appliquée à
+\(J\) :
+
+\[\boxed{\delta_b=\delta_q^{(y)}\circ\delta_p^{(x)}.}\]
+
+Pour l'érosion, le raisonnement est le même (respectivement) :
+le minimum remplace le maximum, \(s\) et \(t\) remplacent
+\(p\) et \(q\), et soustraire une constante commute avec le
+minimum. On obtient
+
+\[\boxed{\varepsilon_c=\varepsilon_t^{(y)}\circ\varepsilon_s^{(x)}.}\]
+
+Ces égalités sont exactes en arithmétique réelle. La
+décomposition ne supprime aucun candidat de la fenêtre.
+
+\hypertarget{thuxe9oruxe8me-de-suxe9parabilituxe9}{%
+\subsubsection{Théorème de
+séparabilité}\label{thuxe9oruxe8me-de-suxe9parabilituxe9}}
+
+\begin{theoreme}[Séparabilité du gradient tropical]
+
+Supposons que :
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  le support de la fenêtre soit un produit cartésien
+  \(\mathcal W_x \times \mathcal W_y\) ;
+\item
+  le poids de dilatation s'écrive
+  \(b(y_1,y_2) = p(y_1) + q(y_2)\) ;
+\item
+  le poids d'érosion s'écrive
+  \(c(y_1,y_2) = s(y_1) + t(y_2)\) ;
+\item
+  les deux passes utilisent des conditions aux bords
+  cohérentes avec celles de l'opération bidimensionnelle.
+\end{enumerate}
+
+Alors la dilatation et l'érosion bidimensionnelles se
+décomposent chacune exactement en deux opérations
+unidimensionnelles successives. Le gradient tropical complet
+demande donc quatre passes unidimensionnelles.
+
+\end{theoreme}
+
+La condition sur les bords exige que le traitement des
+pixels situés hors de l'image soit défini de façon
+compatible dans les deux directions. Sans cette cohérence,
+la décomposition peut rester exacte à l'intérieur de l'image
+et différer près des bords.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/figure3.pdf}
+
+\caption{Décomposition du gradient tropical : dilatation horizontale puis verticale, érosion horizontale puis verticale.}
+\end{figure}
+
+\hypertarget{couxfbt-apruxe8s-suxe9parabilituxe9-1}{%
+\subsubsection{Coût après
+séparabilité}\label{couxfbt-apruxe8s-suxe9parabilituxe9-1}}
+
+Pour une fenêtre carrée de largeur \(k\), une passe
+unidimensionnelle examine \(k\) candidats par pixel. La
+dilatation utilise deux passes, l'une horizontale et l'autre
+verticale. L'érosion en utilise deux également. Il y a donc
+quatre passes, et le nombre d'opérations est proportionnel à
+\(4Nk\). D'où
+
+\[\boxed{T_{T,\mathrm{sep}}(N,k)=\Theta(Nk).}\]
+
+Le tropical pondéré séparable passe ainsi de
+\(\Theta (Nk^2)\) à \(\Theta (Nk)\). Cette amélioration
+porte sur la dépendance en la taille de la fenêtre. Elle ne
+signifie pas que le nombre d'opérations vaut exactement
+\(4Nk\) : il faut distinguer les additions, les comparaisons
+et la soustraction finale.
+
+Précisons le dénombrement pour \(k = 7\). En calcul direct,
+la dilatation examine \(7^2 = 49\) candidats et l'érosion 49
+autres, soit \(2k^2 = 98\) évaluations de candidats. Avec
+\(A_{\mathrm{direct}} = 2k^2 + 1 = 99\) et
+\(C_{\mathrm{direct}} = 2(k^2 - 1) = 96\), on obtient 195
+opérations élémentaires.
+
+En calcul séparable, les quatre passes sont la dilatation
+horizontale, la dilatation verticale, l'érosion horizontale
+et l'érosion verticale. Chaque passe examine 7 candidats par
+pixel, soit \(4k = 28\) évaluations de candidats. Ce nombre
+ne désigne pas 28 opérations élémentaires. Chaque candidat
+pondéré demande une addition ou une soustraction. Les
+comparaisons sélectionnent le maximum ou le minimum, et
+chaque passe s'initialise avec son premier candidat : une
+passe de longueur 7 demande donc 6 comparaisons. Pour les
+quatre passes,
+
+\[A_{\mathrm{sep}}=4k+1=29,\qquad C_{\mathrm{sep}}=4(k-1)=24,\]
+
+où le \(+1\) est la soustraction finale entre dilatation et
+érosion. Le total est \(29 + 24 = 53\) opérations
+élémentaires.
+
+\begin{center}
+\begin{tabular}{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.6727}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1455}}
+  >{\raggedleft\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1818}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Tropical pondéré \(7\times 7\), par pixel
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Direct
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Séparable
+\end{minipage} \\
+\midrule\noalign{}
+Évaluations de candidats & 98 & 28 \\
+Additions \(/\) soustractions & 99 & 29 \\
+Comparaisons & 96 & 24 \\
+\textbf{Total selon la convention retenue} & \textbf{195} &
+\textbf{53} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Le nombre d'évaluations de candidats est réduit d'un facteur
+\(98/28 = 3{,}5\). Le nombre d'opérations élémentaires est réduit
+d'un facteur \(195/53\approx 3{,}68\). Ces valeurs sont des
+dénombrements théoriques, non des temps d'exécution.
+
+Dans le cas plat \(b = c = 0\), les additions et soustractions
+liées aux poids sont neutres. Une fois supprimées, il reste
+\(96C + 1A\) en calcul direct et \(24C + 1A\) en calcul séparable.
+La réduction des comparaisons vient de ce que le maximum et le
+minimum sur un carré se calculent eux aussi en deux passes.
+
+\hypertarget{comparaison-des-couxfbts}{%
+\subsection{Comparaison des
+coûts}\label{comparaison-des-couxfbts}}
+
+\hypertarget{muxe9thodes-guxe9nuxe9riques-contre-muxe9thodes-guxe9nuxe9riques}{%
+\subsubsection{Méthodes génériques contre méthodes
+génériques}\label{muxe9thodes-guxe9nuxe9riques-contre-muxe9thodes-guxe9nuxe9riques}}
+
+Pour un noyau dense de largeur \(k\), une convolution
+demande un nombre d'opérations proportionnel à \(k^2\) par
+pixel. Sobel en utilise deux. Sur une image de \(N\) pixels,
+le coût est donc
+
+\[T_S(N,k)=\Theta(Nk^2).\]
+
+Le calcul de la magnitude ajoute un coût constant par pixel
+et ne change pas cet ordre de complexité.
+
+La dilatation examine \(k^2\) valeurs et l'érosion en
+examine \(k^2\) autres. Le nombre d'opérations par pixel
+reste proportionnel à \(k^2\), d'où
+
+\[T_T(N,k)=\Theta(Nk^2).\]
+
+\begin{proposition}[Complexité des méthodes génériques]
+
+Pour une image de \(N\) pixels et une fenêtre carrée de
+largeur \(k\), l'évaluation directe de Sobel et celle du
+gradient tropical ont toutes deux une complexité de l'ordre
+de \(\Theta (Nk^2)\).
+
+\end{proposition}
+
+Dans leur forme générique directe, les deux méthodes
+appartiennent donc à la même classe de complexité. Elles
+n'effectuent pas pour autant le même nombre d'opérations :
+Sobel effectue des multiplications et des additions, le
+tropical pondéré des additions, des soustractions et des
+comparaisons. Pour \(k = 3\), on compte \(20M + 17A + 1R\)
+pour Sobel contre \(19A + 16C\) pour le tropical pondéré.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/figure4.pdf}
+
+\caption{Comparaison des fenêtres et des opérations effectuées pour un pixel.}
+\end{figure}
+
+\hypertarget{muxe9thodes-optimisuxe9es-contre-muxe9thodes-optimisuxe9es}{%
+\subsubsection{Méthodes optimisées contre méthodes
+optimisées}\label{muxe9thodes-optimisuxe9es-contre-muxe9thodes-optimisuxe9es}}
+
+Sobel est lui aussi séparable. On compare donc le générique au
+générique, puis l'optimisé à l'optimisé. Dans les deux cas, une
+passe à \(k^2\) termes devient deux passes à \(k\) termes. Seule
+la factorisation change : un produit de deux vecteurs pour
+Sobel, une somme de deux fonctions pour le tropical.
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Méthode séparable & Factorisation & Complexité \\
+\midrule
+Sobel & noyau \(=\varphi (i)\psi (j)\) & \(\Theta (Nk)\) \\
+Tropical & poids \(=p(y_1)+q(y_2)\) & \(\Theta (Nk)\) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{proposition}[Les deux méthodes s'optimisent par séparabilité]
+
+Sous les hypothèses indiquées, la séparabilité fait passer le
+coût de \(\Theta (Nk^2)\) à \(\Theta (Nk)\) pour Sobel comme
+pour le gradient tropical. Elle n'est donc pas un avantage
+exclusif du tropical.
+
+\end{proposition}
+
+\hypertarget{duxe9nombrements-par-pixel}{%
+\subsubsection{Dénombrements par
+pixel}\label{duxe9nombrements-par-pixel}}
+
+Les fenêtres du projet diffèrent : \(3\times 3\) pour Sobel,
+\(7\times 7\) pour le tropical pondéré, \(3\times 3\) pour le
+tropical plat. Le tableau reprend les décomptes des sections
+précédentes, par pixel intérieur.
+
+\begin{center}
+\begin{tabular}{@{}llllr@{}}
+\toprule
+Méthode & Fenêtre & Variante & Opérations & Total \\
+\midrule
+Sobel & \(3\times 3\) & générique & \(20M+17A+1R\) & 38 \\
+Sobel & \(3\times 3\) & directe simplifiée & \(6M+11A+1R\) & 18 \\
+Sobel & \(3\times 3\) & séparable, simplifié & \(4M+7A+1R\) & 12 \\
+Tropical pondéré & \(3\times 3\) & générique & \(19A+16C\) & 35 \\
+Tropical pondéré & \(3\times 3\) & séparable & \(13A+8C\) & 21 \\
+Tropical plat & \(3\times 3\) & générique & \(19A+16C\) & 35 \\
+Tropical plat & \(3\times 3\) & directe simplifiée & \(1A+16C\) & 17 \\
+Tropical plat & \(3\times 3\) & séparable & \(1A+8C\) & 9 \\
+Tropical pondéré & \(7\times 7\) & générique & \(99A+96C\) & 195 \\
+Tropical pondéré & \(7\times 7\) & séparable & \(29A+24C\) & 53 \\
+Tropical plat & \(7\times 7\) & directe simplifiée & \(1A+96C\) & 97 \\
+Tropical plat & \(7\times 7\) & séparable & \(1A+24C\) & 25 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Le total donne le même poids à chaque opération. Or une
+multiplication, et surtout une racine carrée, coûtent
+généralement plus cher qu'une addition ou une comparaison. Le
+total ne donne donc pas un temps d'exécution.
+
+Sur la fenêtre \(3\times 3\), le tropical plat séparable (9)
+passe sous Sobel simplifié (12). Le tropical pondéré séparable
+(21) passe au-dessus. Le tropical pondéré \(7\times 7\)
+séparable (53) passe loin au-dessus. La fenêtre et les poids
+pèsent donc autant que l'opérateur : le dénombrement seul ne
+désigne pas de vainqueur.
+
+\hypertarget{erreurs-darrondi}{%
+\subsection{Erreurs d'arrondi}\label{erreurs-darrondi}}
+
+En virgule flottante, chaque opération peut arrondir son
+résultat. On compare l'erreur d'arrondi de chaque calcul à son
+propre résultat exact, sans mesurer ni la qualité des contours
+ni la vitesse. Cette analyse est purement théorique : seules les
+bornes sont présentées, et aucune erreur d'arrondi n'a été
+mesurée expérimentalement.
+
+\hypertarget{moduxe8le-darrondi}{%
+\subsubsection{Modèle et propriétés de l'arrondi}\label{moduxe8le-darrondi}}
+
+Un résultat non représentable est remplacé par un voisin
+représentable. Le modèle standard (Higham, 2002) affirme que,
+sans débordement,
+
+\[fl(a\ \mathrm{op}\ b)=(a\ \mathrm{op}\ b)(1+\delta),\qquad |\delta|\le u,\]
+
+où op est \(+\), \(-\), \(\times\) ou \(/\), et où \(u\) est
+l'unité d'arrondi : \(u=2^{-53}\) en double précision,
+\(u=2^{-24}\) en simple précision. La racine carrée suit le
+même modèle. Les intensités et les poids sont des flottants
+exacts au départ ; \(\|I\|_\infty\) et \(\|b\|_\infty\) sont
+les plus grandes valeurs absolues des pixels et des poids.
+Une somme de \(n\) termes, quel que soit l'ordre des
+additions, a une erreur d'au plus \(\gamma_{n-1}\sum_i|x_i|\),
+avec \(\gamma_m=mu/(1-mu)\approx mu\) (Higham, 2002).
+
+Une opération n'arrondit que si son résultat exact n'est pas
+représentable. Le maximum et le minimum choisissent l'un de
+leurs opérandes : ils n'arrondissent pas. Une multiplication
+par une puissance de 2 ne change que l'exposant, et
+\(I+0=I\). La soustraction \(D-E\) est exacte quand
+\(E/2\le D\le 2E\) (lemme de Sterbenz, Higham, 2002). L'addition
+ou la soustraction de deux flottants quelconques, le carré et
+la racine arrondissent en général.
+
+L'arrondi conserve l'ordre : \(a\le b\) donne
+\(fl(a)\le fl(b)\). Si \(v_j\) est la plus grande des valeurs
+\(v_i\), alors \(fl(v_i)\le fl(v_j)\) pour tout \(i\), donc
+\(fl(\max_i v_i)=\max_i fl(v_i)\), et de même pour le minimum.
+Par ailleurs, si \(|a_i-d_i|\le\varepsilon\) pour tout \(i\),
+alors \(d_i-\varepsilon\le a_i\le d_i+\varepsilon\), et le
+maximum de chaque membre donne
+\(|\max_i a_i-\max_i d_i|\le\varepsilon\) : un maximum ne
+cumule pas les erreurs de ses termes.
+
+\hypertarget{erreur-du-gradient-tropical}{%
+\subsubsection{Erreur du gradient
+tropical}\label{erreur-du-gradient-tropical}}
+
+\textbf{Calcul direct.} Chaque candidat vaut \(fl(I_i+b_i)\).
+D'après ce qui précède, le maximum des candidats arrondis est
+l'arrondi de la dilatation exacte \(D\) :
+\(\widehat D=fl(D)\), donc
+\(|\widehat D-D|\le u|D|\le uS_D\), avec
+\(S_D=\|I\|_\infty+\|b\|_\infty\). De même
+\(|\widehat E-E|\le uS_E\) pour l'érosion. Le gradient calculé
+est \(fl(\widehat D-\widehat E)\) : trois erreurs s'ajoutent,
+celles de \(\widehat D\) et de \(\widehat E\) et celle de la
+soustraction. Comme
+\(|\widehat D-\widehat E|\le(1+u)(|D|+|E|)\), l'inégalité
+triangulaire donne
+
+\[|\widehat{TG}-TG|\le u|D|+u|E|+u(1+u)(|D|+|E|)\le(2u+u^2)(S_D+S_E).\]
+
+\textbf{Cas plat} (\(b=c=0\)). Les candidats \(I\pm 0\) valent
+\(I\), et le maximum et le minimum choisissent des pixels :
+\(\widehat D=D\) et \(\widehat E=E\). Seule la soustraction
+finale arrondit, avec une erreur relative d'au plus \(u\)
+quelle que soit la fenêtre, et nulle si \(E/2\le D\le 2E\).
+
+\textbf{Calcul séparable.} La dilatation passe par deux
+maximums, donc par deux arrondis : la première passe donne
+\(\widehat J=fl(J)\), la seconde ajoute \(q\) puis arrondit.
+Le maximum transmet l'erreur de \(\widehat J\) sans
+l'amplifier, d'où
+\(|\widehat D-D|\le(2u+u^2)S_D^{\mathrm{sep}}\), avec
+\(S_D^{\mathrm{sep}}=\|I\|_\infty+\|p\|_\infty+\|q\|_\infty\).
+L'érosion se traite de même. Avec la soustraction finale,
+trois arrondis se suivent, et
+
+\[|\widehat{TG}-TG|\le\bigl((1+u)^3-1\bigr)\bigl(S_D^{\mathrm{sep}}+S_E^{\mathrm{sep}}\bigr)=(3u+3u^2+u^3)\bigl(S_D^{\mathrm{sep}}+S_E^{\mathrm{sep}}\bigr).\]
+
+Dans le cas plat, la séparabilité n'ajoute aucun arrondi.
+
+\hypertarget{erreur-de-sobel}{%
+\subsubsection{Erreur de Sobel}\label{erreur-de-sobel}}
+
+Les coefficients de Sobel valent \(0\), \(\pm 1/8\) et
+\(\pm 1/4\) : des puissances de 2 ou zéro. Les produits sont
+donc exacts, et seules les additions arrondissent. Un noyau
+compte six termes non nuls, donc cinq additions, et la somme
+des valeurs absolues de ses coefficients vaut
+\(4\cdot\frac18+2\cdot\frac14=1\). La borne des sommes donne
+\(|\widehat g_x-g_x|\le\gamma_5\|I\|_\infty\approx 5u\|I\|_\infty\),
+et la même borne vaut pour \(g_y\). La magnitude ajoute quatre
+arrondis (deux carrés, une somme, une racine), soit une erreur
+relative d'au plus \(2u+u^2\), avec
+\(G_S\le\sqrt2\,\|I\|_\infty\). Au premier ordre,
+\(|\widehat G_S-G_S|\lesssim 7\sqrt2\,u\|I\|_\infty\approx 9{,}9\,u\|I\|_\infty\)
+(\(2\sqrt2\,u\) pour les quatre arrondis, \(5\sqrt2\,u\) pour
+les composantes).
+
+En calcul séparable, \(\widehat g_x=\frac18[\widehat D_1+2\widehat D_2+\widehat D_3]\),
+où chaque différence \(\widehat D_j\) est arrondie une fois.
+Un résultat subit alors trois arrondis au lieu de cinq :
+\(|\widehat g_x-g_x|\le(u+(1+u)\gamma_2)\|I\|_\infty\approx 3u\|I\|_\infty\)
+et \(|\widehat G_S-G_S|\lesssim 5\sqrt2\,u\|I\|_\infty\approx 7{,}1\,u\|I\|_\infty\).
+
+Toutes ces bornes sont de l'ordre de \(u\) fois l'amplitude
+des données, et celles du tropical ne dépendent pas de la
+fenêtre. Le tropical plat n'a qu'un arrondi. La séparabilité
+ajoute un arrondi au tropical pondéré (de 2 à 3) et en retire
+deux à Sobel (de 5 à 3). Ces bornes majorent le pire cas, et
+chacune se rapporte à l'opérateur exact correspondant : le
+gradient tropical mesure un contraste et la magnitude de Sobel
+une pente, donc la comparaison porte sur l'arithmétique des
+calculs, non sur les opérateurs.
+
+\hypertarget{du-nombre-dopuxe9rations-au-temps-dexuxe9cution}{%
+\subsection{Du nombre d'opérations au temps
+d'exécution}\label{du-nombre-dopuxe9rations-au-temps-dexuxe9cution}}
+
+Les coefficients de Sobel sont particuliers : \(-2\), \(-1\),
+0, 1 et 2. Les produits par 0 et \(\pm 1\) disparaissent. Le
+produit par 2 se remplace par une addition \(x+x\) ou, en
+arithmétique entière sans débordement, par un décalage binaire
+vers la gauche ; en virgule flottante binaire, il ne change que
+l'exposant. Il ne reste alors que les deux carrés de la
+magnitude. Le tropical, lui, utilise l'arithmétique max-min :
+ses comparaisons ont aussi un coût matériel. L'absence de
+multiplication ne garantit donc pas un temps d'exécution
+inférieur.
+
+\hypertarget{cadre-de-comparaison}{%
+\subsection{Cadre de
+comparaison}\label{cadre-de-comparaison}}
+
+Cette section compare le coût computationnel de Sobel et du
+gradient tropical. Pour que la comparaison soit cohérente,
+les deux méthodes traitent les mêmes dimensions d'image,
+avec les mêmes types numériques et dans les mêmes conditions
+expérimentales.
+
+Deux niveaux de comparaison se distinguent :
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Comparaison générique.} On étudie les deux
+  opérateurs sans exploiter leurs propriétés d'optimisation.
+\item
+  \textbf{Comparaison optimisée.} Chaque opérateur bénéficie
+  des optimisations mathématiques applicables à sa
+  structure, notamment la séparabilité.
+\end{itemize}
+
+L'étude s'appuie sur trois critères complémentaires :
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  le nombre d'opérations élémentaires (additions,
+  soustractions, multiplications, comparaisons), obtenu par
+  analyse théorique ;
+\item
+  l'erreur d'arrondi de chaque calcul, bornée par analyse
+  théorique ;
+\item
+  le temps d'exécution, mesuré expérimentalement dans des
+  conditions identiques.
+\end{enumerate}
+
+Le périmètre de mesure doit être explicite : opérateur de
+gradient seul, ou chaîne de détection complète. Dans la
+chaîne commune, l'amincissement utilise la direction du
+gradient de Sobel pour les deux méthodes. Son coût s'ajoute
+donc aux deux chaînes, et la mesure d'une chaîne complète
+doit le signaler. Cette démarche détermine si le gradient
+tropical présente un avantage computationnel sur Sobel.
+
+\hypertarget{synthuxe8se-des-ruxe9sultats-thuxe9oriques}{%
+\subsection{Synthèse des résultats
+théoriques}\label{synthuxe8se-des-ruxe9sultats-thuxe9oriques}}
+
+Les résultats théoriques sont les suivants.
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  Sans optimisation, Sobel et le gradient tropical ont la
+  même complexité asymptotique, \(\Theta (Nk^2)\).
+\item
+  Avec la séparabilité, les deux méthodes atteignent
+  \(\Theta (Nk)\).
+\item
+  La séparabilité du tropical repose sur une décomposition
+  additive des poids. Celle de Sobel repose sur une
+  factorisation multiplicative des noyaux.
+\item
+  Le tropical ne gagne pas en complexité du seul fait qu'il
+  n'utilise pas de multiplication.
+\item
+  Les erreurs d'arrondi des deux calculs sont de l'ordre de
+  \(u\) fois l'amplitude des données. Le tropical plat est
+  calculé avec un seul arrondi, alors que Sobel en demande
+  jusqu'à cinq par composante en calcul direct.
+\item
+  Le nombre d'opérations ne suffit pas à prédire le temps
+  d'exécution : les opérations n'ont pas toutes le même coût,
+  et ce coût dépend de l'architecture.
+\item
+  Pour conclure qu'une méthode est moins coûteuse dans le
+  projet, il faut comparer les deux méthodes à périmètre
+  égal, opérateurs seuls ou chaînes complètes, en indiquant
+  clairement ce périmètre.
+\end{enumerate}
+
+Le coût d'une opération dépend de l'architecture. Sur un
+processeur où la comparaison coûte moins qu'une multiplication,
+le tropical peut être plus rapide. Sur un autre, l'inverse peut
+se produire. Notre expérimentation utilise une seule
+architecture, de type von Neumann, avec le jeu d'instructions
+x86-64 d'Intel : un ASUS ROG GL552VW équipé d'un Intel Core
+i5-6300HQ. Ses conclusions valent pour cette machine, non pour
+toutes.
+
+\hypertarget{synthuxe8se-des-ruxe9sultats-pratiques}{%
+\subsection{Synthèse des résultats pratiques}\label{synthuxe8se-des-ruxe9sultats-pratiques}}
+
+Les temps portent sur le gradient seul, sans seuillage ni
+amincissement. La machine est celle décrite plus haut, avec
+\texttt{g++}~15.3 et trois compilations (\texttt{-O2}, \texttt{-O3},
+\texttt{-O3 -march=native}). Trois images sont traitées à leur taille
+native. Chaque variante est exécutée 60 fois après 5 exécutions de
+chauffe, dans un ordre mélangé, sur un cœur fixé, avec des tampons
+alloués une seule fois. Les sorties d'un même opérateur coïncident à
+\(4{,}4\cdot 10^{-14}\) près au plus.
+
+Une variante \emph{générique} parcourt tous les voisins, coefficients
+nuls compris. Une variante \emph{directe simplifiée} n'écrit que les
+termes non nuls. Une variante \emph{séparable} enchaîne des passes
+unidimensionnelles à travers un tampon intermédiaire. Le
+tableau~\ref{tab:rapports-h2} compare ces variantes pour les quatre
+comparaisons de la section précédente. Les décomptes, les diagnostics
+de vectorisation et les temps complets sont à l'annexe~\ref{annexe-details}.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Comparaison & Rapport & Prévu & \texttt{-O2} & \texttt{-O3} & \texttt{-O3} \texttt{native} \\
+\midrule
+Générique & Tropical pondéré / Sobel & 0,92 & 0,79 & 1,81--1,87 & 1,01--1,02 \\
+ & Tropical plat / Sobel & 0,92 & 0,79--0,80 & 1,82--1,86 & 1,08--1,09 \\
+\addlinespace
+Directe simplifiée & Tropical plat / Sobel & 0,94 & 2,50--2,51 & 2,14--2,49 & 0,97 \\
+\addlinespace
+Séparable & Tropical plat / Sobel & 0,75 & 1,51--1,65 & 1,51--1,70 & 1,63--1,74 \\
+ & Tropical pondéré / Sobel & 1,75 & 2,63--2,75 & 2,70--2,91 & 2,86--3,13 \\
+\addlinespace
+Gain de la séparabilité, \(3\times3\) & Sobel & 1,5 & 0,62--0,67 & 0,40--0,44 & 0,24--0,26 \\
+ & Tropical plat & 1,9 & 1,02 & 0,59--0,63 & 0,14--0,15 \\
+ & Tropical pondéré & 1,7 & 0,76--0,78 & 0,40 & 0,09--0,10 \\
+\addlinespace
+Gain de la séparabilité, \(7\times7\) & Tropical plat & 3,9 & 3,49--3,53 & 2,72--2,76 & 3,47--3,74 \\
+ & Tropical pondéré & 3,7 & 1,99--2,01 & 2,06--2,08 & 1,44--1,45 \\
+\bottomrule
+\end{tabular}
+\caption{Rapports de temps : quotient des médianes, étendue sur les deux grandes images. Pour les trois premiers blocs, un rapport inférieur à 1 signifie que le tropical est plus rapide. Pour les gains, un rapport supérieur à 1 signifie que la version séparable est plus rapide. La colonne « Prévu » est le quotient des décomptes de l'annexe~\ref{annexe-details}. La dernière colonne est la compilation \texttt{-O3 -march=native}.}
+\label{tab:rapports-h2}
+\end{table}
+
+\textbf{Le dénombrement ne prédit pas le classement.} En générique, le
+tropical est plus rapide avec \texttt{-O2} (\(0{,}79\)) et plus lent avec
+\texttt{-O3} (\(1{,}8\) à \(1{,}9\)). Avec \texttt{-march=native}, les deux
+sont à égalité. En directe simplifiée, le tropical plat est de \(2{,}1\) à
+\(2{,}5\) fois plus lent avec \texttt{-O2} et \texttt{-O3}, et à égalité
+avec \texttt{-march=native}. En séparable, le dénombrement prévoit
+\(0{,}75\) et l'on mesure de \(1{,}5\) à \(1{,}7\) pour les trois
+compilations. C'est le seul classement stable, et il favorise Sobel.
+
+\textbf{La compilation pèse plus que l'opérateur.} De \texttt{-O3} à
+\texttt{-O3 -march=native}, les variantes génériques et directes
+simplifiées gagnent un facteur \(1{,}9\) à \(4{,}2\). Avec
+\texttt{-march=native}, Sobel direct (\(1{,}92\pm 0{,}19\) ms) et le
+tropical plat direct (\(1{,}87\pm 0{,}15\) ms) diffèrent de moins que la
+somme de leurs MAD.
+
+\textbf{À \(3\times 3\), la séparabilité ralentit.} Le gain vaut de
+\(0{,}09\) à \(0{,}78\), sauf pour le tropical plat avec \texttt{-O2}, où
+il est voisin de \(1\). Le dénombrement prévoit de \(1{,}5\) à \(1{,}9\).
+Le tropical pondéré séparable n'est pas vectorisé. Sobel et le tropical
+plat séparables le sont, mais ils font \(3\) et \(5\) passes sur des
+tampons de \(8{,}6\) Mo, plus grands que le cache L3 de \(6\) Mo. Ces
+temps sont compatibles avec une limite de bande passante mémoire, que
+nous n'avons pas mesurée. Ce constat vaut pour ces implémentations, non
+pour la séparabilité en général.
+
+\textbf{À \(7\times 7\), la séparabilité accélère.} Le gain du tropical
+pondéré (\(1{,}4\) à \(2{,}1\)) vaut environ la moitié du gain prévu
+(\(3{,}7\)). Celui du tropical plat (\(2{,}7\) à \(3{,}7\)) est proche du
+gain prévu (\(3{,}9\)), mais sa version directe n'est pas vectorisée
+alors que la séparable l'est. Le tropical pondéré \(7\times 7\) reste la
+variante la plus lente : sa meilleure version demande de \(8\) à \(23\)
+fois le temps de Sobel direct \(3\times 3\), les fenêtres différant.
+
+Ces mesures valent pour une machine, un compilateur, un cœur fixé et
+trois images. Les temps dépendent de l'implémentation autant que de
+l'algorithme. Les erreurs d'arrondi n'ont pas été mesurées. Un écart
+inférieur à la somme des MAD n'est pas significatif.
+
+\hypertarget{conclusion-de-lhypothuxe8se-h2}{%
+\subsection{Conclusion de l'hypothèse
+H2}\label{conclusion-de-lhypothuxe8se-h2}}
+
+L'hypothèse selon laquelle le gradient tropical serait
+nécessairement moins coûteux que Sobel parce qu'il n'utilise
+pas de multiplication n'est pas démontrée. Évalués
+directement, les deux opérateurs ont une complexité
+\(\Theta (Nk^2)\). Tous deux possèdent une propriété de
+séparabilité qui ramène cette complexité à \(\Theta (Nk)\),
+sous des hypothèses précises sur les noyaux ou les poids et
+sur le support de la fenêtre. L'absence de multiplication ne
+garantit pas un temps d'exécution inférieur : les
+comparaisons et les caractéristiques du processeur
+interviennent aussi.
+
+Sur le plan de l'arrondi, les deux calculs engendrent des
+erreurs de l'ordre de \(u\) fois l'amplitude des données. Le
+tropical plat est l'arrondi correct de son résultat exact,
+avec un seul arrondi quelle que soit la fenêtre. Le tropical
+pondéré demande deux arrondis successifs en calcul direct et
+trois en calcul séparable. Sobel en demande jusqu'à cinq par
+composante en calcul direct et trois en calcul séparable,
+puis ajoute l'arrondi de la magnitude. Ces bornes ne
+départagent pas les méthodes : chacune se rapporte à son
+propre opérateur exact.
+
+\begin{samepage}
+La conclusion théorique s'énonce ainsi :
+
+\begin{quote}
+La structure max-plus\(/\)min-plus permet une optimisation
+exacte du gradient tropical lorsque ses poids sont
+additivement séparables. Sobel possède lui aussi une
+structure séparable. Les deux méthodes atteignent le même
+ordre de complexité asymptotique après optimisation.
+L'absence de multiplication ne permet de déduire aucun
+avantage général en temps d'exécution. L'hypothèse H2 se
+tranche donc par une comparaison expérimentale.
+\end{quote}
+\end{samepage}
+
+\begin{samepage}
+La conclusion expérimentale s'énonce ainsi :
+
+\begin{quote}
+Les mesures ne confirment pas H2. À \(3\times 3\), le tropical n'a
+aucun avantage stable. Le classement générique s'inverse avec la
+compilation. Les variantes directes sont indiscernables avec
+\texttt{-march=native}. En version séparable, Sobel est plus rapide de
+\(1{,}5\) à \(1{,}7\) fois pour les trois compilations. Le tropical
+pondéré \(7\times 7\) du projet est le plus lent. Dans les
+implémentations testées, la séparabilité n'accélère pas les calculs à
+\(3\times 3\). À \(7\times 7\), elle atteint environ la moitié du gain
+prévu pour le tropical pondéré. Pour le tropical plat, elle s'approche
+du gain prévu, mais la version directe n'est pas vectorisée.
+\end{quote}
+\end{samepage}
+
+Ces résultats valent pour une machine, une implémentation et
+trois images. Une méthode peut être plus rapide dans d'autres
+conditions, sans que la théorie en fasse une loi générale.
+
+\hypertarget{conclusion-guxe9nuxe9rale}{%
+\section{Conclusion
+générale}\label{conclusion-guxe9nuxe9rale}}
+
+\hypertarget{annexes-h2}{}
+\appendix
+\section{Détails des résultats pratiques H2}\label{annexe-details}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{4.2cm}p{4.6cm}p{3.0cm}p{3.0cm}@{}}
+\toprule
+Variante & Fonction & Attendu & Lu dans le code \\
+\midrule
+Sobel, générique, \(3\times3\) & \texttt{Sobel::\allowbreak magnitudeGeneric} & \(20M+17A+1R=38\) & \(20M+17A+1R=38\) \\
+Tropical pondéré, générique, \(3\times3\) & \texttt{TropicalSep::\allowbreak gradientGeneric3x3} & \(19A+16C=35\) & \(19A+16C=35\) \\
+Tropical plat, générique, \(3\times3\) & \texttt{TropicalSep::\allowbreak gradientGeneric3x3} & \(19A+16C=35\) & \(19A+16C=35\) \\
+Sobel, directe simplifiée, \(3\times3\) & \texttt{Sobel::\allowbreak magnitudeDirect} & \(6M+11A+1R=18\) & \(6M+11A+1R=18\) \\
+Tropical plat, directe simplifiée, \(3\times3\) & \texttt{TropicalSep::\allowbreak gradientPlatDirect} & \(1A+16C=17\) & \(1A+16C=17\) \\
+Tropical plat, directe existante, \(3\times3\) & \texttt{TropicalSep::\allowbreak gradientDirect} & \(19A+16C=35\) & \(19A+16C=35\) \\
+Sobel, séparable, \(3\times3\) & \texttt{SobelSep::\allowbreak magnitude} & \(4M+7A+1R=12\) & \(4M+7A+1R=12\) \\
+Tropical pondéré, séparable, \(3\times3\) & \texttt{TropicalSep::\allowbreak gradient} & \(13A+8C=21\) & \(13A+8C=21\) \\
+Tropical plat, séparable, \(3\times3\) & \texttt{TropicalSep::\allowbreak gradientPlat} & \(1A+8C=9\) & \(1A+8C=9\) \\
+Tropical pondéré, directe, \(7\times7\) & \texttt{TropicalSep::\allowbreak gradientDirect} & \(99A+96C=195\) & \(99A+96C=195\) \\
+Tropical pondéré, séparable, \(7\times7\) & \texttt{TropicalSep::\allowbreak gradient} & \(29A+24C=53\) & \(29A+24C=53\) \\
+Tropical plat, directe simplifiée, \(7\times7\) & \texttt{TropicalSep::\allowbreak gradientPlatDirect} & \(1A+96C=97\) & \(1A+96C=97\) \\
+Tropical plat, séparable, \(7\times7\) & \texttt{TropicalSep::\allowbreak gradientPlat} & \(1A+24C=25\) & \(1A+24C=25\) \\
+\bottomrule
+\end{tabular}
+\caption{Décomptes par pixel, attendus et lus dans le code (division par 8 de Sobel exclue).}
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{5.6cm}p{2.8cm}p{6.5cm}@{}}
+\toprule
+Variante & Vectorisée & Remarque \\
+\midrule
+Sobel, générique, \(3\times3\) & oui & une passe \\
+Tropical pondéré, générique, \(3\times3\) & oui & une passe \\
+Tropical plat, générique, \(3\times3\) & oui & une passe \\
+Sobel, directe simplifiée, \(3\times3\) & oui & une passe \\
+Tropical plat, directe simplifiée, \(3\times3\) & oui & une passe \\
+Tropical plat, directe existante, \(3\times3\) & non & flux de contrôle non pris en charge \\
+Sobel, séparable, \(3\times3\) & oui, 32 octets & 3 passes sur tampons pleine image \\
+Tropical pondéré, séparable, \(3\times3\) & non & passes 1D : flux de contrôle non pris en charge ; seule la soustraction finale est vectorisée \\
+Tropical plat, séparable, \(3\times3\) & oui, 32 octets & 5 passes sur tampons pleine image \\
+Tropical pondéré, directe, \(7\times7\) & non & flux de contrôle non pris en charge \\
+Tropical pondéré, séparable, \(7\times7\) & non & même cause que pour le \(3\times 3\) \\
+Tropical plat, directe simplifiée, \(7\times7\) & non & accès non contigus (\texttt{strided load}) \\
+Tropical plat, séparable, \(7\times7\) & oui, 32 octets & 5 passes sur tampons pleine image \\
+\bottomrule
+\end{tabular}
+\caption{Vectorisation relevée par \texttt{g++}~15.3 avec \texttt{-O3 -march=native}.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Variante & \(450\times371\) & \(900\times1200\) & \(834\times1200\) \\
+\midrule
+Sobel, générique, \(3\times3\) & 3,490 ± 0,151 & 22,337 ± 0,403 & 20,665 ± 0,483 \\
+Tropical pondéré, générique, \(3\times3\) & 2,689 ± 0,098 & 17,604 ± 0,310 & 16,388 ± 0,293 \\
+Tropical plat, générique, \(3\times3\) & 2,702 ± 0,101 & 17,782 ± 0,401 & 16,414 ± 0,339 \\
+Sobel, directe simplifiée, \(3\times3\) & 0,832 ± 0,028 & 5,435 ± 0,380 & 5,098 ± 0,374 \\
+Tropical plat, directe simplifiée, \(3\times3\) & 2,140 ± 0,092 & 13,578 ± 0,521 & 12,783 ± 0,486 \\
+Tropical plat, directe existante, \(3\times3\) & 2,528 ± 0,063 & 16,136 ± 0,587 & 15,309 ± 0,489 \\
+Sobel, séparable, \(3\times3\) & 1,016 ± 0,229 & 8,825 ± 1,327 & 7,640 ± 0,975 \\
+Tropical pondéré, séparable, \(3\times3\) & 3,395 ± 0,403 & 23,244 ± 1,172 & 21,047 ± 1,507 \\
+Tropical plat, séparable, \(3\times3\) & 1,370 ± 0,412 & 13,315 ± 1,248 & 12,589 ± 1,648 \\
+Tropical pondéré, directe, \(7\times7\) & 12,909 ± 0,472 & 86,174 ± 1,051 & 80,545 ± 1,166 \\
+Tropical pondéré, séparable, \(7\times7\) & 6,457 ± 0,382 & 43,223 ± 1,148 & 40,022 ± 1,254 \\
+Tropical plat, directe simplifiée, \(7\times7\) & 10,843 ± 0,415 & 71,413 ± 1,234 & 66,989 ± 0,779 \\
+Tropical plat, séparable, \(7\times7\) & 2,822 ± 0,259 & 20,459 ± 1,837 & 18,977 ± 1,522 \\
+\bottomrule
+\end{tabular}
+\caption{Temps en ms (médiane ± MAD), compilation \texttt{-O2}.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Variante & \(450\times371\) & \(900\times1200\) & \(834\times1200\) \\
+\midrule
+Sobel, générique, \(3\times3\) & 0,658 ± 0,079 & 4,890 ± 0,540 & 4,450 ± 0,526 \\
+Tropical pondéré, générique, \(3\times3\) & 1,315 ± 0,104 & 8,842 ± 0,511 & 8,328 ± 0,596 \\
+Tropical plat, générique, \(3\times3\) & 1,401 ± 0,180 & 8,883 ± 0,421 & 8,295 ± 0,450 \\
+Sobel, directe simplifiée, \(3\times3\) & 0,364 ± 0,008 & 3,656 ± 0,275 & 2,891 ± 0,347 \\
+Tropical plat, directe simplifiée, \(3\times3\) & 1,105 ± 0,068 & 7,826 ± 0,231 & 7,193 ± 0,349 \\
+Tropical plat, directe existante, \(3\times3\) & 2,226 ± 0,092 & 15,747 ± 0,633 & 14,688 ± 0,566 \\
+Sobel, séparable, \(3\times3\) & 0,526 ± 0,068 & 8,226 ± 1,425 & 7,218 ± 0,839 \\
+Tropical pondéré, séparable, \(3\times3\) & 2,724 ± 0,150 & 22,199 ± 1,882 & 21,012 ± 1,524 \\
+Tropical plat, séparable, \(3\times3\) & 0,848 ± 0,074 & 12,441 ± 1,929 & 12,237 ± 1,489 \\
+Tropical pondéré, directe, \(7\times7\) & 13,892 ± 0,335 & 92,695 ± 1,412 & 86,083 ± 1,216 \\
+Tropical pondéré, séparable, \(7\times7\) & 6,939 ± 0,609 & 45,028 ± 1,922 & 41,481 ± 1,313 \\
+Tropical plat, directe simplifiée, \(7\times7\) & 7,660 ± 0,354 & 52,423 ± 0,875 & 48,755 ± 0,652 \\
+Tropical plat, séparable, \(7\times7\) & 2,634 ± 0,413 & 19,278 ± 1,341 & 17,669 ± 0,973 \\
+\bottomrule
+\end{tabular}
+\caption{Temps en ms (médiane ± MAD), compilation \texttt{-O3}.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Variante & \(450\times371\) & \(900\times1200\) & \(834\times1200\) \\
+\midrule
+Sobel, générique, \(3\times3\) & 0,280 ± 0,049 & 2,275 ± 0,288 & 1,830 ± 0,110 \\
+Tropical pondéré, générique, \(3\times3\) & 0,305 ± 0,050 & 2,296 ± 0,331 & 1,861 ± 0,080 \\
+Tropical plat, générique, \(3\times3\) & 0,281 ± 0,026 & 2,447 ± 0,448 & 1,997 ± 0,181 \\
+Sobel, directe simplifiée, \(3\times3\) & 0,230 ± 0,056 & 1,920 ± 0,193 & 1,760 ± 0,270 \\
+Tropical plat, directe simplifiée, \(3\times3\) & 0,243 ± 0,070 & 1,866 ± 0,151 & 1,706 ± 0,245 \\
+Tropical plat, directe existante, \(3\times3\) & 2,121 ± 0,216 & 13,305 ± 0,541 & 12,500 ± 0,317 \\
+Sobel, séparable, \(3\times3\) & 0,410 ± 0,049 & 7,934 ± 1,221 & 6,707 ± 1,365 \\
+Tropical pondéré, séparable, \(3\times3\) & 2,721 ± 0,084 & 22,691 ± 1,548 & 20,999 ± 1,547 \\
+Tropical plat, séparable, \(3\times3\) & 0,624 ± 0,075 & 12,940 ± 1,365 & 11,671 ± 1,980 \\
+Tropical pondéré, directe, \(7\times7\) & 10,366 ± 0,367 & 63,641 ± 0,922 & 59,297 ± 1,001 \\
+Tropical pondéré, séparable, \(7\times7\) & 6,748 ± 0,574 & 44,132 ± 1,058 & 40,991 ± 1,313 \\
+Tropical plat, directe simplifiée, \(7\times7\) & 7,260 ± 0,330 & 46,330 ± 0,596 & 42,635 ± 0,787 \\
+Tropical plat, séparable, \(7\times7\) & 1,214 ± 0,279 & 12,375 ± 1,568 & 12,280 ± 1,792 \\
+\bottomrule
+\end{tabular}
+\caption{Temps en ms (médiane ± MAD), compilation \texttt{-O3 -march=native}.}
+\end{table}
+
+\hypertarget{ruxe9fuxe9rences}{%
+\section*{Références}\label{ruxe9fuxe9rences}}
+\addcontentsline{toc}{section}{Références}
+
+\begin{itemize}
+\tightlist
+\item
+  Canny, J. (1986). A computational approach to edge
+  detection. \emph{IEEE Transactions on Pattern Analysis and
+  Machine Intelligence}, 8(6), 679--698.
+\item
+  Cuninghame-Green, R. A. (1979). \emph{Minimax Algebra}.
+  Lecture Notes in Economics and Mathematical Systems,
+  vol.~166, Springer.
+\item
+  Higham, N. J. (2002). \emph{Accuracy and Stability of
+  Numerical Algorithms}, 2e éd., SIAM.
+  \href{https://nhigham.com/accuracy-and-stability-of-numerical-algorithms/}{Page
+  de l'ouvrage}
+\item
+  Kahra, M. et Breuß, M. (2023). Properties of morphological
+  dilation in max-plus and plus-prod algebra in connection
+  with the Fourier transformation. \emph{Journal of
+  Mathematical Imaging and Vision}, 65, 577--591.
+  \href{https://doi.org/10.1007/s10851-022-01138-3}{doi:10.1007/s10851-022-01138-3}
+\item
+  Maragos, P. (2013). Representations for morphological
+  image operators and analogies with linear operators.
+  \emph{Advances in Imaging and Electron Physics}, vol.~177,
+  Elsevier.
+\item
+  Marr, D. et Hildreth, E. (1980). Theory of edge detection.
+  \emph{Proceedings of the Royal Society of London B}, 207,
+  187--217.
+\item
+  Matheron, G. (1975). \emph{Random Sets and Integral
+  Geometry}. Wiley.
+\item
+  Pin, J.-É. (1998). Tropical semirings. Dans
+  \emph{Idempotency} (Bristol, 1994), Publications of the
+  Newton Institute 11, Cambridge University Press, 50--69.
+\item
+  Prewitt, J. M. S. (1970). Object enhancement and
+  extraction. Dans B. S. Lipkin et A. Rosenfeld (dir.),
+  \emph{Picture Processing and Psychopictorics}, Academic
+  Press, 75--149.
+\item
+  Rivest, J.-F., Soille, P. et Beucher, S. (1993).
+  Morphological gradients. \emph{Journal of Electronic
+  Imaging}, 2(4), 326--336.
+  \href{https://doi.org/10.1117/12.159642}{doi:10.1117/12.159642}
+\item
+  Roberts, L. G. (1963). \emph{Machine perception of
+  three-dimensional solids}. Thèse de doctorat,
+  Massachusetts Institute of Technology.
+  \href{https://dspace.mit.edu/handle/1721.1/11589}{DSpace@MIT}
+\item
+  Serra, J. (1982). \emph{Image Analysis and Mathematical
+  Morphology}. Academic Press.
+\item
+  Sobel, I. et Feldman, G. (1968). A 3×3 isotropic gradient
+  operator for image processing. Exposé au Stanford
+  Artificial Intelligence Project, repris dans Duda, R. O.
+  et Hart, P. E. (1973), \emph{Pattern Classification and
+  Scene Analysis}, Wiley, 271--272.
+\item
+  Wang, H. \emph{The Mathematics of Modern Computer Vision},
+  chapitre 6 : convolution, filtrage et opérateurs locaux.
+  \href{https://wanghemath.github.io/Book-MathCV/chapters/chapter-06-convolution-filtering-local-operators.html}{Chapitre
+  en ligne}
+\end{itemize}
+
+\end{document}

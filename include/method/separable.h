@@ -45,7 +45,7 @@ public:
             for (int x = 1; x < w - 1; x++) {
                 const double gx = dx.at(x, y - 1) + 2.0 * dx.at(x, y) + dx.at(x, y + 1);
                 const double gy = dy.at(x - 1, y) + 2.0 * dy.at(x, y) + dy.at(x + 1, y);
-                result.at(x, y) = std::hypot(gx, gy) / 8.0;
+                result.at(x, y) = std::sqrt(gx * gx + gy * gy) / 8.0;
             }
         }
     }
@@ -77,6 +77,10 @@ private:
                             bool horizontal, bool dilatation, FloatImage& result)
     {
         const int r = static_cast<int>(u.size()) - 1;
+        int effR = r;
+        while (effR > 0 && u[effR] <= Tropical::OFF)
+            --effR;
+
         const int w = image.getWidth();
         const int h = image.getHeight();
         const int pasX = horizontal ? 1 : 0;      // deplacement d'un voisin au suivant
@@ -86,11 +90,11 @@ private:
 
         for (int y = margeY; y < h - margeY; y++) {
             for (int x = margeX; x < w - margeX; x++) {
-                double meilleur = dilatation ? -1e18 : 1e18;   // neutre du max / du min
-                for (int d = -r; d <= r; d++) {
+                const double firstV = image.at(x - effR * pasX, y - effR * pasY);
+                const double firstW = u[effR];
+                double meilleur = dilatation ? (firstV + firstW) : (firstV - firstW);
+                for (int d = -effR + 1; d <= effR; d++) {
                     const double poids = u[std::abs(d)];
-                    if (poids <= Tropical::OFF)
-                        continue;                              // pixel non utilise
                     const double v = image.at(x + d * pasX, y + d * pasY);
                     if (dilatation)
                         meilleur = std::max(meilleur, v + poids);
@@ -127,7 +131,7 @@ private:
 
 public:
     // Gradient tropical GENERIQUE 3x3 : meme squelette que Sobel::magnitudeGenericInto.
-    // Poids precalculés dans b[3][3] hors boucle ; n'exploite ni b=0 ni symetries.
+    // Poids precalcules dans b[3][3] hors boucle ; n'exploite ni b=0 ni symetries.
     static void gradientGeneric3x3Into(const FloatImage& image, const std::vector<double>& u,
                                        FloatImage& result)
     {
@@ -138,10 +142,13 @@ public:
 
         for (int y = 1; y < image.getHeight() - 1; y++) {
             for (int x = 1; x < image.getWidth() - 1; x++) {
-                double dilation = -1e18;
-                double erosion = 1e18;
+                const double v0 = image.at(x - 1, y - 1);
+                double dilation = v0 + b[0][0];
+                double erosion = v0 - b[0][0];
                 for (int dy = -1; dy <= 1; dy++) {
                     for (int dx = -1; dx <= 1; dx++) {
+                        if (dy == -1 && dx == -1)
+                            continue;
                         const double v = image.at(x + dx, y + dy);
                         const double w = b[dy + 1][dx + 1];
                         dilation = std::max(dilation, v + w);
@@ -160,24 +167,40 @@ public:
         return result;
     }
 
-    // Gradient tropical DIRECT : (2r+1)^2 voisins par pixel, sans allocation.
-    // Meme calcul que Tropical::gradient, mais pour n'importe quel rayon.
+    // Gradient tropical DIRECT : (2r+1)^2 voisins par pixel, poids precalcules hors boucle.
     static void gradientDirectInto(const FloatImage& image, const std::vector<double>& u,
                                    FloatImage& result)
     {
         const int r = static_cast<int>(u.size()) - 1;
+        int effR = r;
+        while (effR > 0 && u[effR] <= Tropical::OFF)
+            --effR;
+
+        const int size = 2 * effR + 1;
+        std::vector<double> b(size * size);
+        for (int dy = -effR; dy <= effR; dy++)
+            for (int dx = -effR; dx <= effR; dx++)
+                b[(dy + effR) * size + (dx + effR)] = u[std::abs(dx)] + u[std::abs(dy)];
+
         for (int y = r; y < image.getHeight() - r; y++) {
             for (int x = r; x < image.getWidth() - r; x++) {
-                double dilation = -1e18;
-                double erosion = 1e18;
-                for (int dy = -r; dy <= r; dy++) {
-                    for (int dx = -r; dx <= r; dx++) {
-                        const double b = u[std::abs(dx)] + u[std::abs(dy)];
-                        if (b <= Tropical::OFF)
-                            continue;
+                const double v0 = image.at(x - effR, y - effR);
+                double dilation = v0 + b[0];
+                double erosion = v0 - b[0];
+
+                for (int dx = -effR + 1; dx <= effR; dx++) {
+                    const double v = image.at(x + dx, y - effR);
+                    const double w = b[dx + effR];
+                    dilation = std::max(dilation, v + w);
+                    erosion = std::min(erosion, v - w);
+                }
+                for (int dy = -effR + 1; dy <= effR; dy++) {
+                    const double* bRow = &b[(dy + effR) * size];
+                    for (int dx = -effR; dx <= effR; dx++) {
                         const double v = image.at(x + dx, y + dy);
-                        dilation = std::max(dilation, v + b);
-                        erosion = std::min(erosion, v - b);
+                        const double w = bRow[dx + effR];
+                        dilation = std::max(dilation, v + w);
+                        erosion = std::min(erosion, v - w);
                     }
                 }
                 result.at(x, y) = dilation - erosion;

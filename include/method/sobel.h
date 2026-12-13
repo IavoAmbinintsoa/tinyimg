@@ -44,27 +44,19 @@ public:
         return result;
     }
 
-    // Direct 3x3 traversal for benchmarks that compare arithmetic rather than neighborhood allocations.
+    // Direct 3x3 traversal (directe simplifiee) : les coefficients nuls sont supprimes a la main.
     static void magnitudeDirectInto(const FloatImage& source, FloatImage& result)
     {
-        constexpr int kx[3][3] = { {-1, 0, 1}, {-2, 0, 2}, {-1, 0, 1} };
-        constexpr int ky[3][3] = { {-1, -2, -1}, {0, 0, 0}, {1, 2, 1} };
         for (int y = 1; y < source.getHeight() - 1; ++y) {
             for (int x = 1; x < source.getWidth() - 1; ++x) {
-                double gx = 0.0;
-                double gy = 0.0;
-                for (int dy = -1; dy <= 1; ++dy) {
-                    for (int dx = -1; dx <= 1; ++dx) {
-                        const double value = source.at(x + dx, y + dy);
-                        const int weightX = kx[dy + 1][dx + 1];
-                        const int weightY = ky[dy + 1][dx + 1];
-                        if (weightX != 0)
-                            gx += value * weightX;
-                        if (weightY != 0)
-                            gy += value * weightY;
-                    }
-                }
-                result.at(x, y) = std::hypot(gx, gy) / 8.0;
+                const double gx =
+                      source.at(x + 1, y - 1) - source.at(x - 1, y - 1)
+                    + 2.0 * source.at(x + 1, y) - 2.0 * source.at(x - 1, y)
+                    + source.at(x + 1, y + 1) - source.at(x - 1, y + 1);
+                const double gy =
+                      source.at(x - 1, y + 1) + 2.0 * source.at(x, y + 1) + source.at(x + 1, y + 1)
+                    - source.at(x - 1, y - 1) - 2.0 * source.at(x, y - 1) - source.at(x + 1, y - 1);
+                result.at(x, y) = std::sqrt(gx * gx + gy * gy) / 8.0;
             }
         }
     }
@@ -92,10 +84,13 @@ public:
         };
         for (int y = 1; y < source.getHeight() - 1; ++y) {
             for (int x = 1; x < source.getWidth() - 1; ++x) {
-                double gx = 0.0;
-                double gy = 0.0;
+                const double v0 = source.at(x - 1, y - 1);
+                double gx = v0 * kx[0][0];
+                double gy = v0 * ky[0][0];
                 for (int dy = -1; dy <= 1; ++dy) {
                     for (int dx = -1; dx <= 1; ++dx) {
+                        if (dy == -1 && dx == -1)
+                            continue;
                         const double value = source.at(x + dx, y + dy);
                         gx += value * kx[dy + 1][dx + 1];
                         gy += value * ky[dy + 1][dx + 1];
