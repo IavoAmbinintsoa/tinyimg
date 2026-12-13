@@ -45,11 +45,10 @@ public:
     }
 
     // Direct 3x3 traversal for benchmarks that compare arithmetic rather than neighborhood allocations.
-    static FloatImage magnitudeDirect(const FloatImage& source)
+    static void magnitudeDirectInto(const FloatImage& source, FloatImage& result)
     {
         constexpr int kx[3][3] = { {-1, 0, 1}, {-2, 0, 2}, {-1, 0, 1} };
         constexpr int ky[3][3] = { {-1, -2, -1}, {0, 0, 0}, {1, 2, 1} };
-        FloatImage result(source.getWidth(), source.getHeight());
         for (int y = 1; y < source.getHeight() - 1; ++y) {
             for (int x = 1; x < source.getWidth() - 1; ++x) {
                 double gx = 0.0;
@@ -68,6 +67,49 @@ public:
                 result.at(x, y) = std::hypot(gx, gy) / 8.0;
             }
         }
+    }
+
+    static FloatImage magnitudeDirect(const FloatImage& source)
+    {
+        FloatImage result(source.getWidth(), source.getHeight());
+        magnitudeDirectInto(source, result);
+        return result;
+    }
+
+    // Sobel generique 3x3 : 2 convolutions completes (9 produits chacune, sans sauter 0 ni +/-1)
+    // puis sqrt(gx^2 + gy^2). Les coefficients incluent le facteur 1/8.
+    static void magnitudeGenericInto(const FloatImage& source, FloatImage& result)
+    {
+        const double kx[3][3] = {
+            { -1.0 / 8.0,  0.0, 1.0 / 8.0 },
+            { -2.0 / 8.0,  0.0, 2.0 / 8.0 },
+            { -1.0 / 8.0,  0.0, 1.0 / 8.0 }
+        };
+        const double ky[3][3] = {
+            { -1.0 / 8.0, -2.0 / 8.0, -1.0 / 8.0 },
+            {  0.0,        0.0,        0.0       },
+            {  1.0 / 8.0,  2.0 / 8.0,  1.0 / 8.0 }
+        };
+        for (int y = 1; y < source.getHeight() - 1; ++y) {
+            for (int x = 1; x < source.getWidth() - 1; ++x) {
+                double gx = 0.0;
+                double gy = 0.0;
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const double value = source.at(x + dx, y + dy);
+                        gx += value * kx[dy + 1][dx + 1];
+                        gy += value * ky[dy + 1][dx + 1];
+                    }
+                }
+                result.at(x, y) = std::sqrt(gx * gx + gy * gy);
+            }
+        }
+    }
+
+    static FloatImage magnitudeGeneric(const FloatImage& source)
+    {
+        FloatImage result(source.getWidth(), source.getHeight());
+        magnitudeGenericInto(source, result);
         return result;
     }
 

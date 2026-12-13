@@ -25,15 +25,14 @@
 // ---------------------------------------------------------------------------
 class SobelSep {
 public:
-    static FloatImage magnitude(const FloatImage& source)
+    static void magnitudeInto(const FloatImage& source,
+                              FloatImage& dx, FloatImage& dy, FloatImage& result)
     {
         const int w = source.getWidth();
         const int h = source.getHeight();
 
         // Passe 1 : difference horizontale   dx = I(x+1,y) - I(x-1,y)
         // Passe 2 : difference verticale     dy = I(x,y+1) - I(x,y-1)
-        FloatImage dx(w, h);
-        FloatImage dy(w, h);
         for (int y = 0; y < h; y++)
             for (int x = 1; x < w - 1; x++)
                 dx.at(x, y) = source.at(x + 1, y) - source.at(x - 1, y);
@@ -42,7 +41,6 @@ public:
                 dy.at(x, y) = source.at(x, y + 1) - source.at(x, y - 1);
 
         // Passes 3 et 4 : lissage (1, 2, 1) dans l'autre direction, puis la norme
-        FloatImage result(w, h);
         for (int y = 1; y < h - 1; y++) {
             for (int x = 1; x < w - 1; x++) {
                 const double gx = dx.at(x, y - 1) + 2.0 * dx.at(x, y) + dx.at(x, y + 1);
@@ -50,6 +48,16 @@ public:
                 result.at(x, y) = std::hypot(gx, gy) / 8.0;
             }
         }
+    }
+
+    static FloatImage magnitude(const FloatImage& source)
+    {
+        const int w = source.getWidth();
+        const int h = source.getHeight();
+        FloatImage dx(w, h);
+        FloatImage dy(w, h);
+        FloatImage result(w, h);
+        magnitudeInto(source, dx, dy, result);
         return result;
     }
 };
@@ -65,8 +73,8 @@ private:
     // Une passe 1D pour la dilatation (max, +) ou l'erosion (min, -).
     //   horizontal = true  -> on regarde les voisins a gauche et a droite
     //   horizontal = false -> on regarde les voisins en haut et en bas
-    static FloatImage passe1D(const FloatImage& image, const std::vector<double>& u,
-                              bool horizontal, bool dilatation)
+    static void passe1DInto(const FloatImage& image, const std::vector<double>& u,
+                            bool horizontal, bool dilatation, FloatImage& result)
     {
         const int r = static_cast<int>(u.size()) - 1;
         const int w = image.getWidth();
@@ -76,7 +84,6 @@ private:
         const int margeX = horizontal ? r : 0;    // on ne sort pas de l'image dans le sens de la passe
         const int margeY = horizontal ? 0 : r;
 
-        FloatImage result(w, h);
         for (int y = margeY; y < h - margeY; y++) {
             for (int x = margeX; x < w - margeX; x++) {
                 double meilleur = dilatation ? -1e18 : 1e18;   // neutre du max / du min
@@ -93,11 +100,11 @@ private:
                 result.at(x, y) = meilleur;
             }
         }
-        return result;
     }
 
     // Passe 1D sans poids (cas plat) : on prend seulement le max ou le min
-    static FloatImage plat1D(const FloatImage& image, int r, bool horizontal, bool prendreMax)
+    static void plat1DInto(const FloatImage& image, int r, bool horizontal, bool prendreMax,
+                           FloatImage& result)
     {
         const int w = image.getWidth();
         const int h = image.getHeight();
@@ -106,7 +113,6 @@ private:
         const int margeX = horizontal ? r : 0;
         const int margeY = horizontal ? 0 : r;
 
-        FloatImage result(w, h);
         for (int y = margeY; y < h - margeY; y++) {
             for (int x = margeX; x < w - margeX; x++) {
                 double meilleur = image.at(x - r * pasX, y - r * pasY);   // 1er voisin = depart
@@ -117,16 +123,49 @@ private:
                 result.at(x, y) = meilleur;
             }
         }
-        return result;
     }
 
 public:
+    // Gradient tropical GENERIQUE 3x3 : meme squelette que Sobel::magnitudeGenericInto.
+    // Poids precalculés dans b[3][3] hors boucle ; n'exploite ni b=0 ni symetries.
+    static void gradientGeneric3x3Into(const FloatImage& image, const std::vector<double>& u,
+                                       FloatImage& result)
+    {
+        double b[3][3];
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+                b[dy + 1][dx + 1] = u[std::abs(dx)] + u[std::abs(dy)];
+
+        for (int y = 1; y < image.getHeight() - 1; y++) {
+            for (int x = 1; x < image.getWidth() - 1; x++) {
+                double dilation = -1e18;
+                double erosion = 1e18;
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        const double v = image.at(x + dx, y + dy);
+                        const double w = b[dy + 1][dx + 1];
+                        dilation = std::max(dilation, v + w);
+                        erosion = std::min(erosion, v - w);
+                    }
+                }
+                result.at(x, y) = dilation - erosion;
+            }
+        }
+    }
+
+    static FloatImage gradientGeneric3x3(const FloatImage& image, const std::vector<double>& u)
+    {
+        FloatImage result(image.getWidth(), image.getHeight());
+        gradientGeneric3x3Into(image, u, result);
+        return result;
+    }
+
     // Gradient tropical DIRECT : (2r+1)^2 voisins par pixel, sans allocation.
     // Meme calcul que Tropical::gradient, mais pour n'importe quel rayon.
-    static FloatImage gradientDirect(const FloatImage& image, const std::vector<double>& u)
+    static void gradientDirectInto(const FloatImage& image, const std::vector<double>& u,
+                                   FloatImage& result)
     {
         const int r = static_cast<int>(u.size()) - 1;
-        FloatImage result(image.getWidth(), image.getHeight());
         for (int y = r; y < image.getHeight() - r; y++) {
             for (int x = r; x < image.getWidth() - r; x++) {
                 double dilation = -1e18;
@@ -144,27 +183,46 @@ public:
                 result.at(x, y) = dilation - erosion;
             }
         }
+    }
+
+    static FloatImage gradientDirect(const FloatImage& image, const std::vector<double>& u)
+    {
+        FloatImage result(image.getWidth(), image.getHeight());
+        gradientDirectInto(image, u, result);
         return result;
     }
 
     // Gradient tropical SEPARABLE : 4 passes (dilatation x, dilatation y, erosion x, erosion y)
-    static FloatImage gradient(const FloatImage& image, const std::vector<double>& u)
+    static void gradientInto(const FloatImage& image, const std::vector<double>& u,
+                             FloatImage& tmpH, FloatImage& dilation, FloatImage& erosion,
+                             FloatImage& result)
     {
         const int r = static_cast<int>(u.size()) - 1;
-        const FloatImage dilation = passe1D(passe1D(image, u, true, true), u, false, true);
-        const FloatImage erosion  = passe1D(passe1D(image, u, true, false), u, false, false);
+        passe1DInto(image, u, true, true, tmpH);
+        passe1DInto(tmpH, u, false, true, dilation);
+        passe1DInto(image, u, true, false, tmpH);
+        passe1DInto(tmpH, u, false, false, erosion);
 
-        FloatImage result(image.getWidth(), image.getHeight());
         for (int y = r; y < image.getHeight() - r; y++)
             for (int x = r; x < image.getWidth() - r; x++)
                 result.at(x, y) = dilation.at(x, y) - erosion.at(x, y);
+    }
+
+    static FloatImage gradient(const FloatImage& image, const std::vector<double>& u)
+    {
+        const int w = image.getWidth();
+        const int h = image.getHeight();
+        FloatImage tmpH(w, h);
+        FloatImage dilation(w, h);
+        FloatImage erosion(w, h);
+        FloatImage result(w, h);
+        gradientInto(image, u, tmpH, dilation, erosion, result);
         return result;
     }
 
     // Cas PLAT (tous les poids a 0), version directe : on ne fait aucune addition de poids
-    static FloatImage gradientPlatDirect(const FloatImage& image, int r)
+    static void gradientPlatDirectInto(const FloatImage& image, int r, FloatImage& result)
     {
-        FloatImage result(image.getWidth(), image.getHeight());
         for (int y = r; y < image.getHeight() - r; y++) {
             for (int x = r; x < image.getWidth() - r; x++) {
                 double maximum = image.at(x - r, y - r);
@@ -179,19 +237,39 @@ public:
                 result.at(x, y) = maximum - minimum;
             }
         }
+    }
+
+    static FloatImage gradientPlatDirect(const FloatImage& image, int r)
+    {
+        FloatImage result(image.getWidth(), image.getHeight());
+        gradientPlatDirectInto(image, r, result);
         return result;
     }
 
     // Cas PLAT, version separable : 4 passes qui ne font que des max et des min
-    static FloatImage gradientPlat(const FloatImage& image, int r)
+    static void gradientPlatInto(const FloatImage& image, int r,
+                                 FloatImage& tmpH, FloatImage& maximum, FloatImage& minimum,
+                                 FloatImage& result)
     {
-        const FloatImage maximum = plat1D(plat1D(image, r, true, true), r, false, true);
-        const FloatImage minimum = plat1D(plat1D(image, r, true, false), r, false, false);
+        plat1DInto(image, r, true, true, tmpH);
+        plat1DInto(tmpH, r, false, true, maximum);
+        plat1DInto(image, r, true, false, tmpH);
+        plat1DInto(tmpH, r, false, false, minimum);
 
-        FloatImage result(image.getWidth(), image.getHeight());
         for (int y = r; y < image.getHeight() - r; y++)
             for (int x = r; x < image.getWidth() - r; x++)
                 result.at(x, y) = maximum.at(x, y) - minimum.at(x, y);
+    }
+
+    static FloatImage gradientPlat(const FloatImage& image, int r)
+    {
+        const int w = image.getWidth();
+        const int h = image.getHeight();
+        FloatImage tmpH(w, h);
+        FloatImage maximum(w, h);
+        FloatImage minimum(w, h);
+        FloatImage result(w, h);
+        gradientPlatInto(image, r, tmpH, maximum, minimum, result);
         return result;
     }
 };

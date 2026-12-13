@@ -2,10 +2,10 @@
  * Test 1 : les versions separables donnent-elles le MEME resultat que les versions du depot ?
  *
  * Compilation (depuis la racine du depot) :
- *   g++ -O2 -std=c++17 tests/test_separable.cpp -o test_separable
+ *   g++ -O2 -std=c++17 tests/separable_test.cpp -o test_separable
  * Utilisation :
- *   ./test_separable                       (image aleatoire seulement)
- *   ./test_separable data/input.ppm        (en plus : la vraie image, lissee)
+ *   ./test_separable                                      (images aleatoires seulement)
+ *   ./test_separable data/input_1.ppm data/input2.ppm data/input3.ppm
  */
 #include "../include/utils/include.h"
 #include "../include/method/separable.h"
@@ -51,6 +51,8 @@ void tester(const FloatImage& image, const std::string& nomImage)
     std::printf("\nImage : %s (%dx%d)\n", nomImage.c_str(), image.getWidth(), image.getHeight());
 
     // --- Sobel ---
+    verifier("Sobel generique  = Sobel::magnitude",
+             Sobel::magnitudeGeneric(image), Sobel::magnitude(image), 1e-9);
     verifier("Sobel separable  = Sobel::magnitude",
              SobelSep::magnitude(image), Sobel::magnitude(image), 1e-9);
     verifier("Sobel direct     = Sobel::magnitude",
@@ -59,11 +61,38 @@ void tester(const FloatImage& image, const std::string& nomImage)
     // --- Tropical : plusieurs profils de poids u ---
     const std::vector<double> plat3x3   = { 0, 0, Tropical::OFF, Tropical::OFF };
     const std::vector<double> plat3x3Direct = { 0, 0 };
+    const std::vector<double> pondere3x3    = { 0, -0.5 };
     const std::vector<double> plat7x7   = { 0, 0, 0, 0 };
     const std::vector<double> pondere   = { 0, -0.5, -1.0, -2.0 };
     const TropicalWeights plat3x3Depot  = Tropical::flat3x3();
     const TropicalWeights plat7x7Depot  = { 0, 0, 0, 0 };
     const TropicalWeights pondereDepot  = { 0, -0.5, -1.0, -2.0 };
+
+    verifier("Tropical generique plat 3x3 = direct",
+             TropicalSep::gradientGeneric3x3(image, plat3x3Direct),
+             TropicalSep::gradientDirect(image, plat3x3Direct), 0.0);
+    verifier("Tropical generique pondere 3x3 = direct",
+             TropicalSep::gradientGeneric3x3(image, pondere3x3),
+             TropicalSep::gradientDirect(image, pondere3x3), 0.0);
+    verifier("Tropical separable pondere 3x3 = generique",
+             TropicalSep::gradient(image, pondere3x3),
+             TropicalSep::gradientGeneric3x3(image, pondere3x3), 1e-9);
+
+    // Verification des versions sans allocation (*Into) sur image entiere (bords inclus)
+    {
+        const int w = image.getWidth();
+        const int h = image.getHeight();
+        FloatImage b1(w, h), b2(w, h), b3(w, h), res(w, h);
+        Sobel::magnitudeGenericInto(image, res);
+        verifier("Sobel::magnitudeGenericInto = magnitudeGeneric",
+                 res, Sobel::magnitudeGeneric(image), 0.0);
+        SobelSep::magnitudeInto(image, b1, b2, res);
+        verifier("SobelSep::magnitudeInto = magnitude",
+                 res, SobelSep::magnitude(image), 0.0);
+        TropicalSep::gradientInto(image, pondere3x3, b1, b2, b3, res);
+        verifier("TropicalSep::gradientInto 3x3 = gradient",
+                 res, TropicalSep::gradient(image, pondere3x3), 0.0);
+    }
 
     verifier("Tropical separable plat 3x3 = Tropical::gradient",
              TropicalSep::gradient(image, plat3x3), Tropical::gradient(image, plat3x3Depot), 0.0);
@@ -102,9 +131,9 @@ int main(int argc, char** argv)
     tester(imageAleatoire(61, 47, 1), "aleatoire 61x47");
     tester(imageAleatoire(200, 150, 2), "aleatoire 200x150");
 
-    if (argc > 1) {
-        const GrayImage gray = PPM::grayscale(PPM::load(argv[1]));
-        tester(gaussianBlur(gray, 1.0), std::string(argv[1]) + " (lissee)");
+    for (int argument = 1; argument < argc; ++argument) {
+        const GrayImage gray = PPM::grayscale(PPM::load(argv[argument]));
+        tester(gaussianBlur(gray, 1.0), std::string(argv[argument]) + " (lissee)");
     }
 
     std::printf("\n%s\n", nbErreurs == 0 ? "TOUT EST OK" : "IL Y A DES ERREURS");

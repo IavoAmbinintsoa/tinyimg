@@ -35,13 +35,13 @@ Les deux exécutables ont des noms différents pour pouvoir comparer les temps.
 Détection de contours avec Sobel (méthode par défaut) :
 
 ```bash
-./tinyimg_O2 data/input.ppm data/output_sobel.ppm
+./tinyimg_O2 data/input_1.ppm data/output_sobel.ppm
 ```
 
 Détection de contours avec l'opérateur tropical :
 
 ```bash
-./tinyimg_O2 data/input.ppm data/output_tropical.ppm tropical
+./tinyimg_O2 data/input_1.ppm data/output_tropical.ppm tropical
 ```
 
 ## Hypothese H1 (precision)
@@ -64,10 +64,19 @@ g++ -O3 -std=c++17 main.cpp -o tinyimg_O3
 g++ -O3 -march=native -std=c++17 main.cpp -o tinyimg_native
 ```
 
-Lancer 20 mesures par opérateur (remplacer le binaire pour changer les options) :
+Lancer 20 mesures par opérateur sur chaque image à sa taille native (remplacer le binaire pour changer les options) :
 
 ```bash
-./tinyimg_O2 data/input.ppm bench 20
+./tinyimg_O2 data/input_1.ppm bench-native 20
+./tinyimg_O2 data/input2.ppm bench-native 20
+./tinyimg_O2 data/input3.ppm bench-native 20
 ```
 
 Le nombre final est le nombre de mesures par opérateur. Le lissage et le redimensionnement sont exclus du chronométrage.
+
+Tester l'équivalence des variantes sur les trois images :
+
+```bash
+g++ -O2 -std=c++17 tests/separable_test.cpp -o test_separable
+./test_separable data/input_1.ppm data/input2.ppm data/input3.ppm
+```
