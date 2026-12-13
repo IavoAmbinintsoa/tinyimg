@@ -2,6 +2,7 @@
 #include "include/method/separable.h"
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <iomanip>
 
 /**
@@ -9,68 +10,121 @@
  * (le lissage, le NMS et le seuillage sont communs aux deux methodes et ne sont pas mesures)
  */
 
-// Mediane (en ms) de `runs` executions de f(), apres 3 executions d'echauffement
-template <typename F>
-double medianMs(F f, int runs)
+struct TimingStats {
+    double medianMs;
+    double madMs;
+};
+
+struct BenchmarkCase {
+    std::string name;
+    std::function<FloatImage()> run;
+};
+
+double median(std::vector<double> values)
 {
-    volatile double sink = 0.0;   // empeche le compilateur de supprimer le calcul
-
-    for (int i = 0; i < 3; ++i) {
-        const FloatImage r = f();
-        sink = r.at(r.getWidth() / 2, r.getHeight() / 2);
-    }
-
-    std::vector<double> times;
-    for (int i = 0; i < runs; ++i) {
-        const auto start = std::chrono::steady_clock::now();
-        const FloatImage r = f();
-        const auto end = std::chrono::steady_clock::now();
-        sink = r.at(r.getWidth() / 2, r.getHeight() / 2);
-        times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
-    }
-    (void)sink;
-    std::sort(times.begin(), times.end());
-    return times[times.size() / 2];
+    std::sort(values.begin(), values.end());
+    const std::size_t middle = values.size() / 2;
+    if (values.size() % 2 == 0)
+        return (values[middle - 1] + values[middle]) / 2.0;
+    return values[middle];
 }
 
-void printRow(const std::string& name, double ms, int pixels)
+// Median and median absolute deviation (MAD), with paired samples interleaved.
+void measureGroup(const std::vector<BenchmarkCase>& cases, int runs, int pixels)
 {
-    std::cout << std::left << std::setw(46) << name
-              << std::right << std::fixed << std::setprecision(3) << std::setw(9) << ms << " ms"
-              << std::setprecision(1) << std::setw(10) << ms * 1e6 / pixels << " ns/pixel\n";
+    std::vector<std::vector<double>> times(cases.size());
+    for (auto& samples : times)
+        samples.reserve(runs);
+
+    volatile double sink = 0.0;
+
+    for (int i = 0; i < 3; ++i) {
+        for (const BenchmarkCase& benchmarkCase : cases) {
+            const FloatImage result = benchmarkCase.run();
+            sink = result.at(result.getWidth() / 2, result.getHeight() / 2);
+        }
+    }
+
+    for (int i = 0; i < runs; ++i) {
+        for (std::size_t orderIndex = 0; orderIndex < cases.size(); ++orderIndex) {
+            const std::size_t caseIndex = i % 2 == 0
+                ? orderIndex
+                : cases.size() - 1 - orderIndex;
+            const auto start = std::chrono::steady_clock::now();
+            const FloatImage result = cases[caseIndex].run();
+            const auto end = std::chrono::steady_clock::now();
+            sink = result.at(result.getWidth() / 2, result.getHeight() / 2);
+            times[caseIndex].push_back(
+                std::chrono::duration<double, std::milli>(end - start).count());
+        }
+    }
+    (void)sink;
+
+    for (std::size_t caseIndex = 0; caseIndex < cases.size(); ++caseIndex) {
+        const double center = median(times[caseIndex]);
+        std::vector<double> deviations;
+        deviations.reserve(times[caseIndex].size());
+        for (double time : times[caseIndex])
+            deviations.push_back(std::abs(time - center));
+        const TimingStats timing{ center, median(deviations) };
+        std::cout << std::left << std::setw(46) << cases[caseIndex].name
+                  << std::right << std::fixed << std::setprecision(3)
+                  << std::setw(8) << timing.medianMs << " +/- " << std::setw(7) << timing.madMs << " ms"
+                  << std::setprecision(1) << std::setw(10) << timing.medianMs * 1e6 / pixels << " ns/pixel\n";
+    }
+}
+
+GrayImage resizeNearest(const GrayImage& source, int scaleNumerator)
+{
+    const int width = std::max(1, source.getWidth() * scaleNumerator / 2);
+    const int height = std::max(1, source.getHeight() * scaleNumerator / 2);
+    GrayImage resized(width, height);
+    for (int y = 0; y < height; ++y) {
+        const int sourceY = y * source.getHeight() / height;
+        for (int x = 0; x < width; ++x) {
+            const int sourceX = x * source.getWidth() / width;
+            resized.at(x, y) = source.at(sourceX, sourceY);
+        }
+    }
+    return resized;
 }
 
 int runBenchmark(const std::string& input, int runs)
 {
-    const GrayImage gray = PPM::grayscale(PPM::load(input));
-    const FloatImage smooth = gaussianBlur(gray, 1.0);   // meme image lissee pour tout le monde
-    const TropicalWeights u = Tropical::flat3x3();
-    const int pixels = gray.getWidth() * gray.getHeight();
+    const GrayImage original = PPM::grayscale(PPM::load(input));
+    const std::vector<double> flat3x3Profile = { 0.0, 0.0 };
+    const std::vector<double> weighted7x7Profile = { 0.0, -0.5, -1.0, -2.0 };
+    const int scaleNumerators[] = { 1, 2, 4 };
+    const char* scaleNames[] = { "demi-taille", "taille originale", "double-taille" };
 
-    std::cout << "image " << gray.getWidth() << "x" << gray.getHeight()
-              << ", " << runs << " executions, mediane\n\n";
+    std::cout << runs << " executions par operateur; mediane +/- MAD (ecart absolu median)\n";
+    std::cout << "Les tailles derivees sont redimensionnees au plus proche voisin.\n";
 
-    std::cout << "Generique vs generique (fenetre 3x3)\n";
-    printRow("Sobel::magnitude (2 convolve 3x3 + hypot)",
-             medianMs([&] { return Sobel::magnitude(smooth); }, runs), pixels);
-    printRow("Tropical::gradientSameSkeleton (3x3)",
-             medianMs([&] { return Tropical::gradientSameSkeleton(smooth, u, 3); }, runs), pixels);
+    for (int sizeIndex = 0; sizeIndex < 3; ++sizeIndex) {
+        const GrayImage gray = resizeNearest(original, scaleNumerators[sizeIndex]);
+        const FloatImage smooth = gaussianBlur(gray, 1.0);
+        const int pixels = gray.getWidth() * gray.getHeight();
 
-    std::cout << "\nOptimise vs optimise (separabilite, fenetre 3x3)\n";
-    printRow("SobelSep::magnitude (separable)",
-             medianMs([&] { return SobelSep::magnitude(smooth); }, runs), pixels);
-    printRow("TropicalSep::gradient (3x3)",
-             medianMs([&] { return TropicalSep::gradient(smooth, {u[0], u[1]}); }, runs), pixels);
+        std::cout << "\nImage " << scaleNames[sizeIndex] << ": "
+                  << gray.getWidth() << "x" << gray.getHeight() << " (" << pixels << " pixels)\n";
+        std::cout << "Generique vs generique (meme parcours direct, fenetre 3x3)\n";
+        measureGroup({
+            {"Sobel direct (12 coefficients non nuls)", [&] { return Sobel::magnitudeDirect(smooth); }},
+            {"Tropical direct plat 3x3 (9 voisins)", [&] { return TropicalSep::gradientDirect(smooth, flat3x3Profile); }}
+        }, runs, pixels);
 
-    std::cout << "\nComparaison tropicale sur fenetre 7x7 plate\n";
-    // Reference du depot : parcours 7x7, mais seuls 9 pixels sont actifs avec u.
-    printRow("Tropical::gradient du depot (fenetre 7x7)",
-             medianMs([&] { return Tropical::gradient(smooth, u); }, runs), pixels);
-    // Comparaison directe/separable avec le meme support plat 7x7.
-    printRow("Tropical::gradient (7x7 plat)",
-             medianMs([&] { return Tropical::gradient(smooth, {0.0, 0.0, 0.0, 0.0}); }, runs), pixels);
-    printRow("TropicalSep::gradient (7x7 plat)",
-             medianMs([&] { return TropicalSep::gradient(smooth, {0.0, 0.0, 0.0, 0.0}); }, runs), pixels);
+        std::cout << "Optimise vs optimise (separabilite, support plat 3x3)\n";
+        measureGroup({
+            {"SobelSep::magnitude", [&] { return SobelSep::magnitude(smooth); }},
+            {"TropicalSep::gradientPlat (rayon 1)", [&] { return TropicalSep::gradientPlat(smooth, 1); }}
+        }, runs, pixels);
+
+        std::cout << "Tropical pondere 7x7: meme profil, generique vs separable\n";
+        measureGroup({
+            {"Tropical direct pondere 7x7 (49 voisins)", [&] { return TropicalSep::gradientDirect(smooth, weighted7x7Profile); }},
+            {"TropicalSep pondere 7x7", [&] { return TropicalSep::gradient(smooth, weighted7x7Profile); }}
+        }, runs, pixels);
+    }
     return 0;
 }
 

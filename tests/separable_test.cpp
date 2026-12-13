@@ -53,9 +53,12 @@ void tester(const FloatImage& image, const std::string& nomImage)
     // --- Sobel ---
     verifier("Sobel separable  = Sobel::magnitude",
              SobelSep::magnitude(image), Sobel::magnitude(image), 1e-9);
+    verifier("Sobel direct     = Sobel::magnitude",
+             Sobel::magnitudeDirect(image), Sobel::magnitude(image), 1e-9);
 
     // --- Tropical : plusieurs profils de poids u ---
     const std::vector<double> plat3x3   = { 0, 0, Tropical::OFF, Tropical::OFF };
+    const std::vector<double> plat3x3Direct = { 0, 0 };
     const std::vector<double> plat7x7   = { 0, 0, 0, 0 };
     const std::vector<double> pondere   = { 0, -0.5, -1.0, -2.0 };
     const TropicalWeights plat3x3Depot  = Tropical::flat3x3();
@@ -64,6 +67,9 @@ void tester(const FloatImage& image, const std::string& nomImage)
 
     verifier("Tropical separable plat 3x3 = Tropical::gradient",
              TropicalSep::gradient(image, plat3x3), Tropical::gradient(image, plat3x3Depot), 0.0);
+    verifier("Tropical direct plat 3x3 = generic same-skeleton",
+             TropicalSep::gradientDirect(image, plat3x3Direct),
+             Tropical::gradientSameSkeleton(image, plat3x3Depot, 3), 0.0);
     verifier("Tropical separable plat 7x7 = Tropical::gradient",
              TropicalSep::gradient(image, plat7x7), Tropical::gradient(image, plat7x7Depot), 0.0);
     verifier("Tropical separable pondere 7x7 = Tropical::gradient",

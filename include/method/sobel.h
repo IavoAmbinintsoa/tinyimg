@@ -44,6 +44,33 @@ public:
         return result;
     }
 
+    // Direct 3x3 traversal for benchmarks that compare arithmetic rather than neighborhood allocations.
+    static FloatImage magnitudeDirect(const FloatImage& source)
+    {
+        constexpr int kx[3][3] = { {-1, 0, 1}, {-2, 0, 2}, {-1, 0, 1} };
+        constexpr int ky[3][3] = { {-1, -2, -1}, {0, 0, 0}, {1, 2, 1} };
+        FloatImage result(source.getWidth(), source.getHeight());
+        for (int y = 1; y < source.getHeight() - 1; ++y) {
+            for (int x = 1; x < source.getWidth() - 1; ++x) {
+                double gx = 0.0;
+                double gy = 0.0;
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const double value = source.at(x + dx, y + dy);
+                        const int weightX = kx[dy + 1][dx + 1];
+                        const int weightY = ky[dy + 1][dx + 1];
+                        if (weightX != 0)
+                            gx += value * weightX;
+                        if (weightY != 0)
+                            gy += value * weightY;
+                    }
+                }
+                result.at(x, y) = std::hypot(gx, gy) / 8.0;
+            }
+        }
+        return result;
+    }
+
     // H1 : direction du gradient (angle en radians), utilisee pour l'amincissement
     static FloatImage direction(const FloatImage& source)
     {
