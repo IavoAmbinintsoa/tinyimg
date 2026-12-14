@@ -1,0 +1,526 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,matrix}
+\usepackage[expansion=false]{microtype}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage[margin=1.75cm,top=1.9cm,bottom=2.1cm,columnsep=.68cm]{geometry}
+\usepackage[font=footnotesize,labelfont=bf,justification=raggedright,singlelinecheck=false]{caption}
+
+\definecolor{sobelblue}{HTML}{0072B2}
+\definecolor{tropicalorange}{HTML}{D55E00}
+\definecolor{softgray}{HTML}{E6E6E6}
+
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{2.5em}
+\setlength{\columnsep}{.68cm}
+\allowdisplaybreaks
+
+\newtheorem{theorem}{Théorème}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemme}
+\newtheorem{corollary}[theorem]{Corollaire}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Définition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remarque}
+\renewcommand{\proofname}{Démonstration}
+\renewcommand{\abstractname}{Résumé}
+\renewcommand{\refname}{Références}
+\renewcommand{\figurename}{Figure}
+\renewcommand{\tablename}{Tableau}
+
+\numberwithin{equation}{section}
+\newcommand{\GS}{G_{\mathrm S}}
+\newcommand{\GT}{G_{\mathrm T}}
+\newcommand{\FBSDS}{F_{\mathrm{BSDS}}}
+\newcommand{\R}{\mathbb R}
+\newcommand{\Z}{\mathbb Z}
+\newcommand{\OFF}{\mathrm{OFF}}
+\newcommand{\pending}{\textit{à mesurer}}
+\newcommand{\code}[1]{\path{#1}}
+
+\title{\bfseries L'opérateur de contours importe-t-il pour l'apprentissage ?\\[.3em]
+\large Analyse formelle et comparaison contrôlée de Sobel et du gradient morphologique tropical}
+\author{Sergio Randriamihoatra}
+\date{12 décembre 2026}
+
+\begin{document}
+\twocolumn[
+\maketitle
+\begin{abstract}
+Nous comparons la magnitude Sobel $3\times3$ au gradient morphologique plat $3\times3$
+utilisé par TinyIMG, comme source de caractéristiques d'une régression logistique.
+L'analyse établit trois propriétés : les opérateurs sont des semi-normes de noyaux de
+dimensions $7$ et $1$ ; leur rapport optimal à étendue locale fixée vaut
+$\sqrt5/4$ ; sur une image affine, le rapport des réponses dépend de l'orientation
+et varie de $2$ à $2\sqrt2$. Nous montrons aussi que la standardisation annule un
+facteur d'échelle global positif, sans rendre les opérateurs équivalents. Un run nouveau
+sur les 200 images de test, avec les opérateurs partagés de TinyIMG, donne un écart
+tropical moins Sobel de $-0{,}0013$ pour le $F$ moyen par image (IC bootstrap apparié
+à $95\,\%$ : $\lbrack-0{,}0026;\,0{,}0001\rbrack$). Ces scores utilisent la métrique locale H3,
+qui diffère de l'évaluateur officiel BSDS ; ils restent descriptifs et ne fondent pas
+une conclusion de benchmark. Les anciens résultats non traçables sont écartés.
+\end{abstract}
+\noindent\textbf{Mots-clés :} détection de frontières ; Sobel ; morphologie mathématique ;
+algèbre max-plus ; BSDS500 ; reproductibilité.
+\vspace{.8em}
+]
+
+\section{Introduction}
+
+Un opérateur de contours transforme les variations d'intensité locales en une réponse
+numérique. Deux opérateurs peuvent produire des cartes très différentes alors que le
+classifieur apprend ensuite à les standardiser et à les combiner avec des statistiques
+locales. Il faut donc distinguer l'écart de réponse brute de l'effet qui subsiste dans le
+détecteur appris.
+
+Cette étude compare les fonctions réellement appelées par TinyIMG :
+\code{Sobel::magnitude} et \code{Tropical::gradient} configuré par
+\code{Tropical::flat3x3()}. H3 leur fournit les mêmes pixels prétraités, extrait les
+mêmes 21 caractéristiques et conserve la régression logistique L2. La première question
+est mathématique : quelles différences entre les réponses sont invariantes à l'intensité
+et à l'apprentissage ? La seconde est empirique : ces différences modifient-elles le score
+de frontière sur BSDS500 ?
+
+Les résultats présentés ici séparent les propriétés prouvées des mesures expérimentales.
+Les anciens fichiers de résultats ne portent pas les métadonnées requises pour attribuer
+chaque mesure aux fonctions partagées ; ils ne servent pas à établir une conclusion
+comparative.
+
+\section{Travaux connexes}
+
+Les opérateurs différentiels estiment les variations locales, généralement après lissage.
+Marr et Hildreth étudient les passages par zéro du Laplacien de Gaussienne ; Canny formule
+des critères de détection, de localisation et d'unicité des réponses
+\citep{marr1980,canny1986}. Les détecteurs appris combinent plusieurs indices locaux
+pour approcher les frontières humaines \citep{martin2004}.
+
+En morphologie mathématique, la dilatation et l'érosion sont les opérations locales de
+maximum et de minimum ; leur différence donne le gradient morphologique
+\citep{serra1982,maragos1987}. Avec un élément structurant plat, le gradient étudié ici
+est le gradient classique de Beucher écrit en calcul max-plus/min-plus. Le mot
+« tropical » décrit l'algèbre des opérations utilisées ; il ne désigne pas un opérateur
+nouveau. BSDS500 fournit plusieurs annotations humaines par image et une procédure de
+référence pour évaluer les frontières \citep{martin2001,arbelaez2011}.
+
+\section{Cadre mathématique}
+
+\subsection{Images et opérateurs}
+
+Soit $\Omega\subset\Z^2$ un domaine fini, $B=\{-1,0,1\}^2$ et
+$\Omega^\circ=\{p\in\Omega:p+B\subset\Omega\}$. Pour une image $I\in\R^\Omega$, son
+voisinage en $p$ est $\pi_pI\in\R^B$, défini par $(\pi_pI)(q)=I(p+q)$.
+
+Les noyaux partagés par TinyIMG sont
+\[
+K_x=\begin{pmatrix}-1&0&1\\-2&0&2\\-1&0&1\end{pmatrix},
+\qquad K_y=K_x^{\mathsf T}.
+\]
+En notant $D_xP=\langle K_x,P\rangle$ et $D_yP=\langle K_y,P\rangle$, la réponse Sobel est
+\begin{equation}
+g_{\mathrm S}(P)=\frac{1}{8}\sqrt{(D_xP)^2+(D_yP)^2}.
+\label{eq:sobel}
+\end{equation}
+Le facteur $1/8$ est celui de \code{Sobel::magnitude} ; la formule est donnée pour un
+voisinage intérieur.
+
+Dans le semi-anneau max-plus, $a\oplus b=\max(a,b)$ et $a\otimes b=a+b$. Pour l'élément
+structurant plat,
+\[
+(\delta_BP)(q)=\max_{r\in B}P(q-r),\qquad
+(\varepsilon_BP)(q)=\min_{r\in B}P(q+r).
+\]
+Le gradient morphologique plat est
+\begin{equation}
+g_{\mathrm T}(P)=\delta_BP-\varepsilon_BP
+=\max_{r\in B}P(r)-\min_{r\in B}P(r).
+\label{eq:tropical}
+\end{equation}
+Cette dernière différence est une opération réelle ordinaire : elle n'est pas elle-même
+linéaire sur le semi-anneau.
+
+Dans TinyIMG, \code{Tropical::flat3x3()} renvoie
+$u=(0,0,\OFF,\OFF)$ avec $\OFF=-10^9$ ; les autres positions de la fenêtre $7\times7$
+sont ignorées. La fonction partagée parcourt néanmoins un rayon de trois pixels.
+Elle laisse une bordure nulle de trois pixels, même pour la configuration plate 3×3.
+Sobel laisse une bordure nulle d'un pixel.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  mat/.style={matrix of nodes,nodes in empty cells,nodes={draw,minimum size=5mm,
+  anchor=center,font=\small},row sep=-\pgflinewidth,column sep=-\pgflinewidth},
+  title/.style={font=\small\bfseries}
+]
+\matrix[mat] (kx) {
+ -1 & 0 & 1\\
+ -2 & 0 & 2\\
+ -1 & 0 & 1\\
+};
+\matrix[mat,right=1.2cm of kx] (ky) {
+ -1 & -2 & -1\\
+ 0 & 0 & 0\\
+ 1 & 2 & 1\\
+};
+\matrix[mat,right=1.2cm of ky] (b) {
+ 0 & 0 & 0\\
+ 0 & 0 & 0\\
+ 0 & 0 & 0\\
+};
+\node[title,below=2mm of kx] {$K_x$};
+\node[title,below=2mm of ky] {$K_y$};
+\node[title,below=2mm of b] {$b=0$ sur $B$};
+\end{tikzpicture}
+\caption{Noyaux différentiels de Sobel et élément structurant plat du gradient morphologique.
+Les matrices $K_x$ et $K_y$ sont appliquées aux mêmes neuf niveaux d'intensité.}
+\label{fig:noyaux}
+\end{figure*}
+
+\subsection{Semi-normes et espaces nuls}
+
+\begin{theorem}[Semi-normes et noyaux]\label{th:seminormes}
+Les applications $g_{\mathrm S}$ et $g_{\mathrm T}$ sont des semi-normes sur $\R^B$.
+Leurs noyaux ont respectivement les dimensions $7$ et $1$ ; plus précisément,
+$\ker g_{\mathrm T}=\R\mathbf 1$.
+\end{theorem}
+\begin{proof}
+La réponse Sobel est la norme euclidienne d'une application linéaire
+$L:\R^9\to\R^2$. Les deux lignes de $L$ sont non nulles et orthogonales, donc
+$\operatorname{rang}(L)=2$ et $\dim\ker L=9-2=7$.
+La réponse tropicale est l'étendue
+$\max P-\min P=2\min_{c\in\R}\|P-c\mathbf1\|_\infty$. Elle est une semi-norme et
+s'annule exactement sur les vecteurs constants.
+\end{proof}
+
+Il existe donc six directions non constantes, modulo l'ajout d'une constante, que Sobel
+annule mais que le gradient plat détecte.
+
+\subsection{Borne optimale à étendue fixée}
+
+\begin{theorem}[Constante optimale]\label{th:borne}
+Pour tout $P\in\R^B$,
+\[
+0\le g_{\mathrm S}(P)\le\frac{\sqrt5}{4}\,g_{\mathrm T}(P).
+\]
+La constante $\sqrt5/4$ est optimale. Aucune constante $c>0$ ne vérifie
+$g_{\mathrm S}(P)\ge c\,g_{\mathrm T}(P)$ pour tout $P$.
+\end{theorem}
+\begin{proof}
+Les deux réponses sont invariantes par ajout d'une constante et positivement homogènes.
+Si $g_{\mathrm T}(P)>0$, on peut donc supposer $P\in[0,1]^B$. La fonction convexe
+$g_{\mathrm S}$ atteint son maximum sur ce cube en au moins un sommet. Une énumération
+exhaustive de ses $2^9=512$ sommets donne le maximum $\sqrt{20}/8=\sqrt5/4$,
+atteint pour
+\[
+P_*=\begin{pmatrix}0&0&0\\0&0&1\\1&1&1\end{pmatrix},
+\qquad (D_xP_*,D_yP_*)=(2,4).
+\]
+L'énumération exacte est reproductible par le script indiqué en annexe. Enfin, l'impulsion
+centrale
+$\left(\begin{smallmatrix}0&0&0\\0&h&0\\0&0&0\end{smallmatrix}\right)$, $h>0$,
+vérifie $g_{\mathrm S}=0$ et $g_{\mathrm T}=h$ ; aucune borne inférieure positive n'existe.
+\end{proof}
+
+\subsection{Réponse selon l'orientation}
+
+\begin{proposition}[Image affine]\label{prop:affine}
+Si $P(q)=c+v^{\mathsf T}q$, avec
+$v=\|v\|_2(\cos\theta,\sin\theta)\ne0$, alors
+\begin{equation}
+\begin{aligned}
+g_{\mathrm S}(P) &= \|v\|_2,
+& g_{\mathrm T}(P) &= 2\|v\|_1,\\
+\rho(\theta) &= \frac{g_{\mathrm T}(P)}{g_{\mathrm S}(P)}\\
+&= 2\bigl(|\cos\theta|+|\sin\theta|\bigr)\\
+&\in [2,2\sqrt2].
+\end{aligned}
+\label{eq:affine}
+\end{equation}
+\end{proposition}
+\begin{proof}
+Les noyaux de Sobel donnent $|D_xP|=8|v_x|$ et $|D_yP|=8|v_y|$.
+Sur $B$, les valeurs extrêmes de $v^{\mathsf T}q$ sont
+$\pm(|v_x|+|v_y|)$.
+\end{proof}
+
+La figure~\ref{fig:orientation} montre les réponses normalisées pour $\|v\|_2=1$.
+Elle provient de la formule de la proposition, pas d'une mesure sur des images naturelles.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/comparaison_orientation_affine.pdf}
+\caption{Réponses analytiques sur une image affine de gradient unitaire. Sobel reste à
+$1$ ; le gradient tropical varie de $2$ sur les directions axiales à $2\sqrt2$ sur les
+diagonales.}
+\label{fig:orientation}
+\end{figure}
+
+\subsection{Marche, ligne fine et bruit}
+
+Pour une marche verticale de hauteur $h$, Sobel répond à hauteur $h/2$ sur les deux
+colonnes adjacentes ; le gradient plat répond à hauteur $h$ sur ces mêmes colonnes.
+Pour une ligne verticale d'un pixel, Sobel répond à $h/2$ sur les colonnes voisines mais
+s'annule au centre de la ligne ; le gradient plat répond à hauteur $h$ sur trois colonnes.
+Ces profils sont calculés par les fonctions partagées après flou gaussien H3
+(figure~\ref{fig:profils}).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.93\textwidth]{figures/profils_marche_ligne.pdf}
+\caption{Profils des opérateurs partagés sur une marche et une ligne synthétiques de
+255 niveaux, après flou gaussien aux échelles $\sigma=1,2,4$. Ce calcul vérifie le
+comportement local des fonctions ; il ne mesure pas la précision d'un détecteur.}
+\label{fig:profils}
+\end{figure*}
+
+\begin{proposition}[Bruit blanc gaussien sans lissage]\label{prop:bruit}
+Si les neuf intensités d'un voisinage sont indépendantes et suivent
+$\mathcal N(0,s^2)$, alors
+\begin{align}
+g_{\mathrm S}&\sim\operatorname{Rayleigh}\!\left(\frac{\sqrt3}{4}s\right),\\
+\mathbb E[g_{\mathrm S}]&=\sqrt{\frac{3\pi}{32}}\,s,\qquad
+\mathbb E[g_{\mathrm T}]=d_9s,
+\end{align}
+où
+\[
+d_9=\int_{\R}\left[1-\Phi(t)^9-(1-\Phi(t))^9\right]\,dt\approx2.970.
+\]
+\end{proposition}
+\begin{proof}
+Les réponses Sobel normalisées sont deux variables gaussiennes indépendantes de variance
+$3s^2/16$, car $\langle K_x,K_y\rangle=0$ et $\|K_x\|_2^2=\|K_y\|_2^2=12$.
+Leur norme suit donc une loi de Rayleigh de paramètre $\sqrt3s/4$. L'espérance du
+gradient tropical est l'étendue moyenne de neuf variables normales indépendantes ; sa
+formule intégrale suit l'expression de la probabilité qu'un seuil soit entre le minimum
+et le maximum.
+\end{proof}
+
+Cette proposition concerne le bruit blanc avant lissage. Le flou gaussien rend les
+pixels voisins corrélés ; l'espérance ci-dessus ne s'applique alors plus. La figure~\ref{fig:bruit}
+compare les deux espérances dans leur échelle brute et ne constitue pas une mesure
+de robustesse du classifieur.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/bruit_blanc_analytique.pdf}
+\caption{Espérance théorique de la réponse pour un voisinage de bruit blanc gaussien,
+normalisée par son écart-type $s$. Aucune image ni expérience BSDS n'intervient.}
+\label{fig:bruit}
+\end{figure}
+
+\subsection{Effet de la standardisation}
+
+\begin{theorem}[Invariance à l'échelle]\label{th:echelle}
+Supposons que chaque caractéristique dérivée de la carte de gradient soit positivement
+homogène de degré un et ait un écart-type d'entraînement non nul. Remplacer $G$ par
+$\lambda G$, $\lambda>0$, laisse inchangés les vecteurs standardisés et, à données et
+initialisation identiques, les prédictions d'une optimisation déterministe.
+\end{theorem}
+\begin{proof}
+Pour une caractéristique $x_j$, de moyenne d'entraînement $\mu_j$ et d'écart-type
+$s_j$, on a
+\[
+\frac{\lambda x_j-\lambda\mu_j}{\lambda s_j}
+=\frac{x_j-\mu_j}{s_j}.
+\]
+Les entrées standardisées sont identiques. L'objectif de régression logistique et chaque
+mise à jour d'Adam sont alors identiques par récurrence.
+\end{proof}
+
+Le facteur $1/8$ de Sobel est donc neutralisé par la standardisation, sous les hypothèses
+du théorème. La dépendance angulaire, le noyau de l'opérateur et ses réponses aux
+structures fines ne sont pas de simples facteurs d'échelle et ne sont pas neutralisés.
+
+\section{Protocole expérimental}
+
+\subsection{Chaîne et caractéristiques}
+
+H3 transforme la même image en niveaux de gris pour les deux branches, puis calcule
+\[
+I_\sigma=\mathcal G_\sigma(I),\qquad \sigma\in\{1,2,4\}.
+\]
+Les fonctions partagées reçoivent ces mêmes images lissées. Le pont de types convertit
+les valeurs de \code{GrayImage} (\code{float}) en \code{FloatImage} (\code{double}),
+appelle les opérateurs du coeur, puis reconvertit les réponses en \code{float}. Il n'ajoute
+ni normalisation ni changement d'échelle ; Sobel conserve le facteur $1/8$ et Tropical
+la différence brute dilatation moins érosion.
+
+Chaque branche fournit 21 caractéristiques : à chaque échelle, la réponse du gradient,
+sa moyenne et son maximum en fenêtre $3\times3$, puis sa moyenne, son maximum et son
+écart-type en fenêtre $7\times7$ (18 variables au total) ; l'intensité grise brute,
+sa moyenne locale et son écart-type local forment les trois autres. Chaque variable
+est standardisée avec les statistiques de l'échantillon d'entraînement.
+
+\begin{figure*}[t]
+\centering
+\input{figures/pipeline.tex}
+\caption{Pipeline commun. Les deux opérateurs partagent les images lissées et le
+classifieur ; seules les réponses de gradient diffèrent. Le NMS est commun et utilise
+la direction Sobel.}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Données et apprentissage}
+
+Le protocole cible les partitions BSDS500 : 200 images d'entraînement, 100 de validation
+et 200 de test \citep{martin2001,arbelaez2011}. Un pixel d'entraînement est positif s'il
+est marqué par au moins trois annotations ; il est négatif s'il se trouve à plus de
+trois pixels de l'union des frontières humaines. L'échantillonnage vise au plus
+400 pixels de chaque classe par image. Les deux opérateurs utilisent les mêmes pixels
+et les mêmes graines.
+
+Une marge de 18 pixels est exclue de l'échantillonnage et de l'évaluation : 12 pixels
+pour le rayon maximal du flou, 3 pour les opérateurs et 3 pour les statistiques locales.
+Cette marge commune élimine les bords nuls et les fenêtres locales incomplètes.
+
+Le modèle est une régression logistique L2,
+\begin{equation}
+\begin{aligned}
+p(y=1\mid z)&=\sigma(b+w^{\mathsf T}z),\\
+\mathcal L(w,b)&=\frac1N\sum_{i=1}^N
+  \ell\!\left(y_i,b+w^{\mathsf T}z_i\right)\\
+&\quad+\frac{\lambda}{2}\|w\|_2^2.
+\end{aligned}
+\end{equation}
+H3 utilise Adam en lot complet, un pas de $0{,}02$, $\lambda=10^{-3}$, 400 époques
+et une évaluation toutes les cinq époques \citep{kingma2014}. Le seuil est fixé sur
+validation puis gelé avant le test. La direction utilisée par le NMS provient de
+\code{Sobel::direction} pour les deux modèles ; cette convention commune facilite la
+comparaison des probabilités, mais peut favoriser Sobel.
+
+\subsection{Métrique et écart à l'évaluateur officiel}\label{sec:metrique}
+
+Pour une carte seuillée $D$ et des annotations $G_1,\ldots,G_A$, le code H3 construit
+un graphe biparti entre pixels prédits et pixels annotés à distance au plus
+$\tau=0{,}0075\sqrt{W^2+H^2}$, puis calcule un appariement de cardinalité maximale par
+annotation avec Hopcroft--Karp \citep{hopcroft1973}. Sa fonction actuelle
+\code{bsdsFmeasure()} cumule, annotation par annotation, les nombres de détections,
+de pixels de vérité terrain et d'appariements maximaux. Les rapports de précision et
+de rappel sont calculés sur ces sommes ; il ne s'agit pas d'une moyenne non pondérée
+par annotation, et un pixel prédit peut contribuer à plusieurs annotations. Le
+benchmark de Berkeley utilise son évaluateur d'affectation CSA++ pour traiter les
+annotations multiples \citep{bsds500benchmark}. La métrique locale H3 n'est donc pas
+supposée équivalente à l'évaluateur officiel. Une conclusion confirmatoire sur BSDS
+exige l'évaluation des cartes exportées avec cet outil, ou une validation explicite
+de l'équivalence des deux procédures.
+
+\subsection{Plan statistique}
+
+Pour chaque image test $i$, soit
+$\Delta_i=F_i^{\mathrm T}-F_i^{\mathrm S}$, calculé au seuil fixé sur validation.
+Le contraste primaire est $\bar\Delta=n^{-1}\sum_i\Delta_i$. Nous rapporterons son
+intervalle à 95\,\% par bootstrap apparié des images ($10\,000$ tirages), la taille
+d'effet $d_z=\bar\Delta/s_\Delta$ et le nombre d'images favorisant chaque opérateur
+\citep{efron1993}. L'intervalle est conditionnel aux modèles entraînés ; la variation
+entre graines sera décrite séparément.
+
+Une différence non significative ne démontre pas l'équivalence. La marge candidate
+$\delta=0{,}005$ en score F doit être justifiée indépendamment du jeu test et gelée avant
+les exécutions confirmatoires. Une conclusion d'équivalence exige que l'intervalle
+apparié à 90\,\% soit entièrement inclus dans $[-\delta,\delta]$ \citep{lakens2017}.
+Les analyses secondaires -- variantes 7×7, NMS, caractéristiques, courbes d'apprentissage
+et convergence -- seront étiquetées « expérimental H3 » lorsque l'opérateur n'est pas
+celui du programme principal ; les tests multiples seront corrigés par familles
+selon Holm \citep{holm1979}.
+
+\section{État des résultats}
+
+Les dossiers historiques ne consignent pas tous l'adaptateur ni les implémentations
+partagées ; ils restent des archives et ne sont pas utilisés ici. Pour cette version,
+TinyIMG a été compilé puis le protocole complet a été exécuté dans
+\code{h3/results/shared-core-confirmatory-20261212}. Le run a entraîné les modèles
+jusqu'à 200 images, fixé les seuils sur 25 images de validation ($0{,}84$ pour Sobel,
+$0{,}85$ pour le tropical), puis évalué chaque modèle sur les 200 images de test.
+La graine principale est 12345 ; deux graines supplémentaires sont consignées dans
+l'analyse de robustesse.
+
+Le Tableau~\ref{tab:primaire} rapporte les moyennes par image calculées par H3 et le
+contraste apparié du $F$ moyen. Il s'agit de la métrique locale décrite en
+Section~\ref{sec:metrique}, et non des scores calculés par l'évaluateur officiel BSDS.
+Les résultats sont donc descriptifs ; ils ne sont pas directement comparables aux
+scores publiés sur BSDS500.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{Résultats descriptifs du run H3 avec les opérateurs partagés de référence : Sobel $3\times3$ et gradient tropical plat $3\times3$.}
+\label{tab:primaire}
+\begin{tabularx}{\columnwidth}{@{}Xrrr@{}}
+\toprule
+Mesure & Sobel & Tropical plat & $\Delta$ (T--S)\\
+\midrule
+Images test évaluées & 200 & 200 & ---\\
+Précision moyenne / image & 0,4678 & 0,4690 & +0,0012\\
+Rappel moyen / image & 0,5077 & 0,5031 & $-0,0046$\\
+$F$ moyen par image & 0,4508 & 0,4495 & $-0,0013$\\
+Taille d'effet appariée $d_z$ & & & $-0,1259$\\
+Temps opérateur (s / image) & 0,0348 & 0,0130 & $-0,0218$\\
+\bottomrule
+\end{tabularx}
+\vspace{2pt}
+\begin{minipage}{\columnwidth}
+\scriptsize
+\emph{Note.} Les mesures de précision, rappel et $F$ sont des moyennes sur les 200 images avec la métrique locale H3. Pour $F$, $\Delta$ est accompagné d'un IC bootstrap apparié à $95\,\%$ de $[-0{,}0026;\,0{,}0001]$ ($10\,000$ tirages par image) ; les autres différences sont descriptives et sans intervalle. Le temps est celui de l'extraction du gradient seul lors du test. L'évaluateur officiel BSDS n'a pas été exécuté.
+\end{minipage}
+\end{table}
+
+\section{Discussion}
+
+Les résultats analytiques ne prédisent pas à eux seuls le classement des deux détecteurs.
+Ils montrent pourquoi une mise à l'échelle des cartes ne suffit pas à les rendre
+équivalentes : le Sobel est insensible à un sous-espace de patches que le gradient plat
+détecte, et la réponse tropicale dépend davantage de l'orientation d'un gradient affine.
+La standardisation retire l'effet d'un multiplicateur constant, mais conserve ces
+différences de forme.
+
+Le graphique de bruit concerne neuf pixels indépendants avant lissage. Dans le pipeline,
+le flou crée une corrélation spatiale ; les statistiques locales et les caractéristiques
+d'intensité modifient ensuite la tâche du classifieur. Le run sur BSDS500 donne un écart
+apparié de $-0{,}0013$ pour le $F$ moyen par image (IC $95\,\%$ : $[-0{,}0026;\,0{,}0001]$)
+selon la métrique locale H3. Cet intervalle contient zéro et ne démontre pas l'équivalence ;
+une analyse avec l'évaluateur officiel reste nécessaire pour une conclusion de benchmark.
+
+La comparaison reste limitée à une régression logistique et à 21 variables définies ici.
+Le NMS utilise une direction Sobel commune ; il ne mesure pas une direction tropicale.
+L'écart entre l'agrégation H3 et l'évaluateur Berkeley interdit de comparer les scores du
+Tableau~\ref{tab:primaire} et les archives aux résultats publiés. Les expériences 7×7
+modifient le support et constituent des variantes expérimentales H3, pas les opérateurs
+de référence.
+
+\section{Conclusion}
+
+Sobel normalisé et gradient morphologique plat sont deux semi-normes différentes. Leur
+rapport dépend de l'orientation, leur comportement diffère sur les lignes fines, et une
+borne optimale relie leurs amplitudes à l'étendue locale. La standardisation supprime un
+facteur d'échelle global, mais pas ces différences structurelles. Sur le run H3 décrit
+ici, l'écart de $F$ moyen par image est faible selon la métrique locale ; une conclusion
+sur les performances BSDS doit attendre le calcul par l'évaluateur officiel.
+
+\appendix
+\section{Reproductibilité}
+
+Les figures analytiques sont générées par \code{scripts/plot_operator_probe.py}.
+Le run et ses métadonnées sont archivés dans
+\code{h3/results/shared-core-}\allowbreak\code{confirmatory-20261212} (notamment
+\code{run\_config.csv} et \code{per\_image\_test.csv}). Pour le reproduire, compiler
+avec CMake la cible \code{h3_experiment}, puis depuis \code{h3} lancer
+\code{./build/h3_experiment} avec \code{--out}
+\code{results/shared-core-}\allowbreak\code{confirmatory-20261212} et \code{--no-nyu}. Cette exécution
+emploie la métrique locale H3, pas l'évaluateur officiel BSDS. Les images BSDS500 ne
+sont pas redistribuées avec cet article.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}

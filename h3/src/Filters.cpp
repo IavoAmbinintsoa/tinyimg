@@ -105,7 +105,7 @@ GrayImage gaussianBlur(const GrayImage& image, double sigma) {
     return result;
 }
 
-void sobelComponents(const GrayImage& image, int radius, GrayImage& gx, GrayImage& gy) {
+void experimentalSobelComponents(const GrayImage& image, int radius, GrayImage& gx, GrayImage& gy) {
     const int r = std::max(1, radius);
     const std::vector<float> smoothing = sobelSmoothing(r);
     const std::vector<float> derivative = sobelDerivative(r);
@@ -117,84 +117,25 @@ void sobelComponents(const GrayImage& image, int radius, GrayImage& gx, GrayImag
     gy = convolve1D(dy, smoothing, true);
 }
 
-GrayImage sobelMagnitude(const GrayImage& image, int radius) {
+GrayImage sobelMagnitude7Experimental(const GrayImage& image) {
     GrayImage gx, gy;
-    sobelComponents(image, radius, gx, gy);
+    experimentalSobelComponents(image, 3, gx, gy);
     GrayImage result(image.width, image.height, 0.0f);
     for (std::size_t k = 0; k < result.data.size(); ++k)
         result.data[k] = std::sqrt(gx.data[k] * gx.data[k] + gy.data[k] * gy.data[k]);
     return result;
 }
 
-GrayImage tropicalGradient(const GrayImage& image, const TropicalWeights& u) {
-    // Le noyau tropical est separable : b(dx,dy) = u(|dx|) + u(|dy|), donc
-    // delta et epsilon se calculent par deux passes 1-D (max puis max, min
-    // puis min). Meme resultat que la boucle 2-D, cout O(r) au lieu de O(r^2).
-    constexpr double off = -1e9;
-    int r = 3;
-    while (r > 0 && u[static_cast<std::size_t>(r)] <= off) --r;
-
-    auto pass1D = [&](const GrayImage& source, bool horizontal, bool dilation) {
-        GrayImage result(source.width, source.height, 0.0f);
-        const float init = dilation ? -1e30f : 1e30f;
-        if (horizontal) {
-            for (int y = 0; y < source.height; ++y) {
-                for (int x = r; x < source.width - r; ++x) {
-                    float best = init;
-                    for (int k = -r; k <= r; ++k) {
-                        const double b = u[static_cast<std::size_t>(std::abs(k))];
-                        if (b <= off) continue;
-                        const float v = source.at(x + k, y);
-                        const float candidate = dilation
-                            ? static_cast<float>(v + b) : static_cast<float>(v - b);
-                        best = dilation ? std::max(best, candidate)
-                                        : std::min(best, candidate);
-                    }
-                    result.at(x, y) = best;
-                }
-            }
-        } else {
-            for (int y = r; y < source.height - r; ++y) {
-                for (int x = r; x < source.width - r; ++x) {
-                    float best = init;
-                    for (int k = -r; k <= r; ++k) {
-                        const double b = u[static_cast<std::size_t>(std::abs(k))];
-                        if (b <= off) continue;
-                        const float v = source.at(x, y + k);
-                        const float candidate = dilation
-                            ? static_cast<float>(v + b) : static_cast<float>(v - b);
-                        best = dilation ? std::max(best, candidate)
-                                        : std::min(best, candidate);
-                    }
-                    result.at(x, y) = best;
-                }
-            }
-        }
-        return result;
-    };
-
-    const GrayImage dilation = pass1D(pass1D(image, true, true), false, true);
-    const GrayImage erosion = pass1D(pass1D(image, true, false), false, false);
-
+GrayImage experimentalSobelDirection(const GrayImage& image, int radius) {
+    GrayImage gx, gy;
+    experimentalSobelComponents(image, radius, gx, gy);
     GrayImage result(image.width, image.height, 0.0f);
-    for (int y = r; y < image.height - r; ++y)
-        for (int x = r; x < image.width - r; ++x)
-            result.at(x, y) = dilation.at(x, y) - erosion.at(x, y);
+    for (int y = 0; y < image.height; ++y)
+        for (int x = 0; x < image.width; ++x)
+            result.at(x, y) = static_cast<float>(
+                std::atan2(static_cast<double>(gy.at(x, y)),
+                           static_cast<double>(gx.at(x, y))));
     return result;
-}
-
-TropicalWeights flat3x3Weights() {
-    return {0.0, 0.0, -1e9, -1e9};
-}
-
-TropicalWeights flat7x7Weights() {
-    return {0.0, 0.0, 0.0, 0.0};
-}
-
-TropicalWeights weighted7x7Weights() {
-    // Variante ponderee historique du pilote. Elle n'est pas l'operateur
-    // principal du papier : ses poids seront recalibres dans l'artefact.
-    return {0.0, -4.0, -1.5, -13.5};
 }
 
 GrayImage boxMean(const GrayImage& image, int r) {

@@ -39,13 +39,14 @@ struct ExperimentConfig {
     double tauScale = 0.0075;
     double tau = 0.0;
     int margin = 18;
-    // 3x3 (reference) ou 7x7 (controle de support).
+    // 3x3 (coeur TinyIMG) ou 7x7 (variante experimentale H3).
     int sobelSupport = 3;
     // Rayon du Sobel utilise par la suppression des non-maxima (1 = 3x3,
     // 3 = 7x7, 0 = pas de NMS). Le NMS est fixe dans l'experience principale.
     int nmsRadius = 1;
-    // "flat7" (primaire du papier), "flat3" ou "weighted7" (pilote).
-    std::string tropicalVariant = "flat7";
+    // "flat3" (reference TinyIMG, programme principal), "flat7" ou
+    // "weighted7" (variantes experimentales H3 executees par le coeur).
+    std::string tropicalVariant = "flat3";
     // Seuil de discontinuite de profondeur NYU, en metres par pixel.
     double nyuDepthThreshold = 0.05;
 };

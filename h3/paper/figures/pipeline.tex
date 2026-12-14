@@ -1,0 +1,30 @@
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=0.86cm,
+              text width=1.62cm, inner sep=3pt},
+  shared/.style={box, fill=gray!10},
+  sobel/.style={box, fill=blue!7},
+  tropical/.style={box, fill=orange!12},
+  arrow/.style={-{Latex[length=2mm]}, thick},
+  node distance=0.22cm and 0.28cm
+]
+\node[shared] (input) {Image RGB\\(BSDS500)};
+\node[shared, right=of input] (gray) {Niveaux de gris\\échelle 0--255};
+\node[shared, right=of gray] (blur) {Flou gaussien\\$\sigma=1,2,4$};
+\node[sobel, right=0.42cm of blur, yshift=0.78cm] (sobel) {Sobel TinyIMG\\$3\times3$};
+\node[tropical, right=0.42cm of blur, yshift=-0.78cm] (tropical) {Tropical TinyIMG\\flat $3\times3$};
+\node[shared, right=0.42cm of sobel, yshift=-0.78cm] (features) {21 caractéristiques\\identiques};
+\node[shared, right=of features] (lr) {Régression\\logistique L2};
+\node[shared, right=of lr] (pred) {Score\\NMS\\seuil};
+\node[shared, below=0.7cm of pred] (metrics) {Évaluation BSDS\\par annotation};
+
+\draw[arrow] (input) -- (gray);
+\draw[arrow] (gray) -- (blur);
+\draw[arrow] (blur.east) -- ++(0.32,0) |- (sobel.west);
+\draw[arrow] (blur.east) -- ++(0.32,0) |- (tropical.west);
+\draw[arrow] (sobel.east) -- (features.west);
+\draw[arrow] (tropical.east) -- (features.west);
+\draw[arrow] (features) -- (lr);
+\draw[arrow] (lr) -- (pred);
+\draw[arrow] (pred) -- (metrics);
+\end{tikzpicture}

@@ -19,6 +19,7 @@ add_executable(h3_experiment
     src/Jpeg.cpp
     src/MatGroundTruth.cpp
     src/NyuReader.cpp
+    src/CoreOperators.cpp
     src/Filters.cpp
     src/Features.cpp
     src/Dataset.cpp
@@ -29,6 +30,7 @@ add_executable(h3_experiment
 
 target_include_directories(h3_experiment PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
     ${MATIO_INCLUDE_DIR}
     ${HDF5_INCLUDE_DIRS}
 )
@@ -55,6 +57,7 @@ enable_testing()
 
 add_executable(h3_tests
     tests/test_core.cpp
+    src/CoreOperators.cpp
     src/Filters.cpp
     src/Features.cpp
     src/LogisticRegression.cpp
@@ -62,6 +65,7 @@ add_executable(h3_tests
 )
 target_include_directories(h3_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 target_compile_options(h3_tests PRIVATE -Wall -Wextra -Wpedantic -O2)
 add_test(NAME h3_core COMMAND h3_tests)

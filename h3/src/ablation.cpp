@@ -6,9 +6,11 @@
  * Chaque variante est comparee a la reference, operateur par operateur :
  * cellules finales, contraste apparie par image (bootstrap), robustesse
  * inter-graines et cout d'extraction. Les labels sont derives de
- * run_config.csv (NMS, variante tropicale, support Sobel) ; toutes les
- * configurations sont affichees pour qu'aucune difference ne soit cachee.
- * Aucune valeur n'est codee en dur.
+ * run_config.csv (NMS, variante tropicale, support Sobel, implementation des
+ * operateurs) ; toutes les configurations sont affichees pour qu'aucune
+ * difference ne soit cachee. Un avertissement explicite signale les
+ * comparaisons entre implementations differentes (runs anterieurs vs coeur
+ * TinyIMG). Aucune valeur n'est codee en dur.
  */
 #include <algorithm>
 #include <cmath>
@@ -39,6 +41,10 @@ struct RunInfo {
     std::string nms;
     std::string tropical;
     std::string support;
+    // Vide pour les runs anterieurs a l'adaptateur coeur : le rapport affiche
+    // alors explicitement que l'implementation est locale a H3.
+    std::string sobelImplementation;
+    std::string tropicalImplementation;
 };
 
 Cell readFinal(const std::string& dir, const std::string& op) {
@@ -163,6 +169,10 @@ RunInfo readRun(const std::string& dir) {
     run.nms = configValue(dir, "nms_radius", "?");
     run.tropical = configValue(dir, "tropical_variant", "?");
     run.support = configValue(dir, "sobel_support", "?");
+    run.sobelImplementation =
+        configValue(dir, "sobel_implementation", "h3-local (avant adaptateur coeur)");
+    run.tropicalImplementation =
+        configValue(dir, "tropical_implementation", "h3-local (avant adaptateur coeur)");
     run.label = std::filesystem::path(dir).filename().string();
     return run;
 }
@@ -253,17 +263,34 @@ int main(int argc, char** argv) {
            << " images de test par graine.\n\n";
 
     report << "## 1. Configurations\n\n";
-    report << "| Run | Label | NMS | Tropical | Support Sobel |\n";
-    report << "|---|---|---|---|---:|\n";
+    report << "| Run | Label | NMS | Tropical | Support Sobel | Implementation Sobel | Implementation tropicale |\n";
+    report << "|---|---|---|---|---:|---|---|\n";
     auto configLine = [&report](const std::string& label, const RunInfo& run) {
         report << "| " << run.label << " | " << label << " | "
                << nmsLabel(run.nms) << " | " << tropicalLabel(run.tropical)
-               << " | " << run.support << "x" << run.support << " |\n";
+               << " | " << run.support << "x" << run.support << " | "
+               << run.sobelImplementation << " | "
+               << run.tropicalImplementation << " |\n";
     };
     configLine("reference", reference);
     for (const VariantData& entry : data)
         configLine(variantLabel(reference, entry.run), entry.run);
     report << "\n";
+
+    // Une comparaison entre implementations differentes ne mesure pas
+    // l'effet de l'ablation : elle est signalee, jamais presentee comme valide.
+    bool mixedImplementations = false;
+    for (const VariantData& entry : data) {
+        if (entry.run.sobelImplementation != reference.sobelImplementation ||
+            entry.run.tropicalImplementation != reference.tropicalImplementation)
+            mixedImplementations = true;
+    }
+    if (mixedImplementations) {
+        report << "> **Attention** : au moins une variante n'a pas ete produite par\n";
+        report << "> la meme implementation que la reference (voir le tableau ci-dessus).\n";
+        report << "> Les contrastes correspondants ne sont pas interpretables comme un\n";
+        report << "> effet de l'ablation ; ils melangent deux implementations d'operateur.\n\n";
+    }
 
     report << "## 2. Cellules finales\n\n";
     report << "| Run | Operateur | Seuil | F_BSDS global | F moyen/image | Images |\n";

@@ -40,7 +40,7 @@ void printUsage() {
         << "  --tau X               tolerance BSDS fixe en pixels (sinon echelle)\n"
         << "  --tau-scale X         tolerance BSDS = X x diagonale (defaut 0.0075)\n"
         << "  --sobel-support N     support de Sobel : 3 (defaut) ou 7\n"
-        << "  --tropical-variant V  flat7 (papier), flat3 ou weighted7 (pilote)\n"
+        << "  --tropical-variant V  flat3 (coeur TinyIMG, defaut), flat7 ou weighted7 (experimental H3)\n"
         << "  --nms-radius N        rayon du Sobel du NMS : 1 (defaut), 3, 0 = aucun\n"
         << "  --nyu-depth-threshold X  seuil de discontinuite de profondeur (m/px)\n"
         << "  --seed-test-limit N   images de test pour les graines (defaut 100)\n"

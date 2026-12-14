@@ -62,6 +62,36 @@ std::string tropicalVariantLabel(const ExperimentConfig& config) {
     return config.tropicalVariant;
 }
 
+// Implementation exacte, ecrite dans run_config.csv et summary.txt pour
+// qu'aucune mesure ne soit attribuee au mauvais code.
+std::string sobelImplementationLabel(const ExperimentConfig& config) {
+    return config.sobelSupport == 3
+        ? "tinyimg-core:Sobel::magnitude-3x3"
+        : "h3-experimental:Sobel-7x7";
+}
+
+std::string tropicalImplementationLabel(const ExperimentConfig& config) {
+    return "tinyimg-core:Tropical::gradient-" + config.tropicalVariant;
+}
+
+bool isTinyimgTropicalReference(const ExperimentConfig& config) {
+    return config.tropicalVariant == "flat3";
+}
+
+std::string tropicalWeightsLabel(const ExperimentConfig& config) {
+    if (config.tropicalVariant == "flat3") return "0;0;Tropical::OFF;Tropical::OFF";
+    if (config.tropicalVariant == "flat7") return "0;0;0;0";
+    if (config.tropicalVariant == "weighted7") return "0;-4;-1.5;-13.5";
+    return "unknown";
+}
+
+std::string nmsDirectionImplementationLabel(const ExperimentConfig& config) {
+    if (config.nmsRadius <= 0) return "disabled";
+    return config.nmsRadius <= 1
+        ? "tinyimg-core:Sobel::direction-3x3"
+        : "h3-experimental:Sobel-direction-7x7";
+}
+
 GrayImage thinProbability(const GrayImage& probability, const GrayImage& gray,
                           const ExperimentConfig& config) {
     if (config.nmsRadius <= 0) return probability;
@@ -1107,7 +1137,23 @@ void runExperiment(const ExperimentConfig& config) {
         put("margin", std::to_string(effectiveMargin > 0 ? effectiveMargin : config.margin));
         put("sobel_support", std::to_string(config.sobelSupport));
         put("tropical_variant", config.tropicalVariant);
+        put("tropical_weights_u", tropicalWeightsLabel(config));
+        put("operator_source",
+            "include/method/sobel.h;include/method/tropical.h");
+        put("operator_adapter", "h3::CoreOperators;float-to-double-to-float");
+        put("input_intensity", "grayscale-0-255;no-rescaling");
+        put("response_scaling", "Sobel-core-/8;tropical-raw-dilation-minus-erosion");
+        put("preprocessing", "same-gaussian-blur-sigma-1-2-4-for-both");
+        put("metric_implementation", "H3::bsdsFmeasure;Hopcroft-Karp-max-cardinality-per-annotation;pooled-counts");
+        put("official_evaluator", "not-run;local-H3-metric");
+        put("sobel_implementation", sobelImplementationLabel(config));
+        put("tropical_implementation", tropicalImplementationLabel(config));
+        put("tropical_reference",
+            isTinyimgTropicalReference(config) ? "tinyimg-main" : "h3-experimental-config");
+        put("sobel_border_px", config.sobelSupport == 3 ? "1" : "3");
+        put("tropical_border_px", "3");
         put("nms_radius", std::to_string(config.nmsRadius));
+        put("nms_direction_implementation", nmsDirectionImplementationLabel(config));
         put("nyu_depth_threshold", fmt(config.nyuDepthThreshold, 4));
         put("bsr_root", config.bsrRoot);
         put("nyu_path", config.nyuPath);
@@ -1133,9 +1179,14 @@ void runExperiment(const ExperimentConfig& config) {
     summary << "Protocole : regression logistique L2 (Adam), memes splits, memes pixels\n";
     summary << "d'entrainement a graine egale, memes hyperparametres. Seul l'operateur de\n";
     summary << "gradient change : Sobel " << config.sobelSupport << "x" << config.sobelSupport
-            << " vs tropical " << tropicalVariantLabel(config) << ".\n";
-    summary << "Metrique : F_BSDS avec appariement un-a-un, annotation par annotation\n";
-    summary << "(benchmark Berkeley), ";
+            << " [" << sobelImplementationLabel(config) << "] vs tropical "
+            << tropicalVariantLabel(config) << " [" << tropicalImplementationLabel(config);
+    if (isTinyimgTropicalReference(config)) summary << ", reference TinyIMG";
+    else summary << ", variante experimentale H3";
+    summary << "].\n";
+    summary << "Metrique locale H3::bsdsFmeasure : appariement un-a-un de cardinalite\n";
+    summary << "maximale, annotation par annotation, compteurs cumules (pas l'evaluateur\n";
+    summary << "officiel Berkeley), ";
     if (config.tau > 0.0)
         summary << "tau fixe = " << fmt(config.tau, 2) << " px";
     else

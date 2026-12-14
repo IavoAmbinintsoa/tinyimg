@@ -1,0 +1,654 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\IfFileExists{french.ldf}{\usepackage[french]{babel}}{}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,tabularx}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,babel}
+\usepackage{microtype}
+\usepackage[round,authoryear]{natbib}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{theoreme}{Théorème}[section]
+\newtheorem{proposition}[theoreme]{Proposition}
+\newtheorem{lemme}[theoreme]{Lemme}
+\newtheorem{corollaire}[theoreme]{Corollaire}
+\theoremstyle{definition}
+\newtheorem{definition}[theoreme]{Définition}
+\theoremstyle{remark}
+\newtheorem{remarque}[theoreme]{Remarque}
+\renewcommand{\proofname}{Démonstration}
+
+\newcommand{\GS}{G_{\mathrm S}}
+\newcommand{\GT}{G_{\mathrm T}}
+\newcommand{\pending}{\textemdash}
+\newcommand{\code}[1]{\texttt{#1}}
+\AtBeginDocument{%
+  \renewcommand{\abstractname}{Résumé}%
+  \renewcommand{\refname}{Références}%
+  \renewcommand{\figurename}{Figure}%
+  \renewcommand{\tablename}{Tableau}%
+  \renewcommand{\appendixname}{Annexe}}
+
+\numberwithin{equation}{section}
+\newcommand{\R}{\mathbb R}
+\newcommand{\Z}{\mathbb Z}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Rmax}{\R_{\max}}
+\title{L'opérateur de contours importe-t-il pour l'apprentissage ?\\
+\large Analyse formelle et étude contrôlée du gradient de Sobel et du gradient morphologique max-plus}
+\author{Sergio Randriamihoatra}
+\date{Manuscrit de travail, 10 décembre 2026}
+
+\begin{document}
+\emergencystretch=1.5em
+\maketitle
+
+\begin{abstract}
+Nous comparons la magnitude de Sobel $3\times3$ au gradient morphologique plat $3\times3$,
+formulé dans le semi-anneau max-plus, comme source de caractéristiques d'un détecteur de
+frontières par régression logistique. Nous montrons que les deux opérateurs sont des
+semi-normes sur l'espace des voisinages, de noyaux de dimensions respectives $7$ et $1$ ;
+que le rapport optimal entre la réponse de Sobel et la réponse morphologique vaut
+$\sqrt5/4$ ; que leur rapport sur une image affine varie avec l'orientation dans
+$[2,2\sqrt2]$ ; et, sous bruit blanc gaussien sans lissage, nous donnons l'espérance des deux
+réponses. La standardisation rend en outre le classifieur invariant à l'échelle de
+l'opérateur. Nous formalisons ensuite un protocole sur BSDS500 avec test d'équivalence.
+Des mesures archivées, exploratoires, donnent un écart moyen de $F$ par image de $-0{,}0013$
+sur $200$ images de test. Elles ne constituent pas un résultat confirmatoire.
+\end{abstract}
+
+\noindent\textbf{Mots-clés :} détection de contours ; morphologie mathématique ; algèbre
+max-plus ; semi-normes ; BSDS500 ; reproductibilité.
+
+\section{Introduction}
+
+La détection de frontières estime, en chaque pixel, la plausibilité d'une limite perçue
+entre deux régions. Les approches classiques dérivent l'image après régularisation
+\citep{marr1980,canny1986} ; les approches apprises combinent des indices locaux pour
+reproduire des annotations humaines \citep{martin2004,dollar2006}, puis apprennent
+directement la représentation \citep{xie2015}. Dans un modèle à caractéristiques
+explicites, l'opérateur de gradient reste un choix de conception.
+
+Comparer deux opérateurs est délicat : un écart de performance peut provenir de la nature
+de l'opérateur, mais aussi de la taille du support, de l'échelle numérique, du traitement
+des bords, du prétraitement, de l'amincissement ou du seuil de décision. Nous cherchons à
+isoler le premier facteur et à répondre à deux questions :
+\begin{description}[leftmargin=1.2cm,style=sameline]
+\item[Q1.] En quoi les réponses des deux opérateurs diffèrent-elles d'une manière que le
+classifieur peut effectivement percevoir ?
+\item[Q2.] À protocole identique, la substitution modifie-t-elle la qualité des frontières
+prédites sur BSDS500 d'une quantité pratiquement significative ?
+\end{description}
+
+Nos contributions sont : (i) une analyse formelle des deux opérateurs, qui répond en partie
+à Q1 ; (ii) un protocole pour Q2 qui distingue les analyses confirmatoires et exploratoires ;
+(iii) une description des écarts entre le banc d'essai actuel et le benchmark de référence.
+Nous ne proposons ni nouveau détecteur ni revendication d'état de l'art.
+
+\section{Travaux connexes}
+
+\paragraph{Opérateurs différentiels.} L'opérateur de Sobel associe une différence centrée à
+un lissage transverse \citep{sobel1968}. \citet{marr1980} localisent les contours aux passages
+par zéro d'un laplacien de gaussienne ; \citet{canny1986} formalise le compromis entre
+détection, localisation et unicité de la réponse.
+
+\paragraph{Morphologie et algèbre max-plus.} La différence entre dilatation et érosion
+définit le gradient morphologique \citep{serra1982,rivest1993}. Les dilatations et érosions
+admettent une description algébrique générale \citep{heijmans1990,maragos1987} et, pour des
+fonctions à valeurs réelles, s'écrivent dans les semi-anneaux max-plus et min-plus
+\citep{maclagan2015}. Avec un élément structurant plat, le gradient « tropical » étudié
+ici coïncide exactement avec le gradient de Beucher classique : nous ne revendiquons pas un
+nouvel opérateur. Des couches morphologiques à poids appris ont aussi été étudiées
+\citep{franchi2020} ; elles sortent du cadre de ce travail.
+
+\paragraph{Évaluation des frontières.} BSDS fournit plusieurs annotations humaines par image
+\citep{martin2001} et un protocole par appariement et précision--rappel
+\citep{martin2004,arbelaez2011}.
+
+\section{Cadre mathématique}
+
+\subsection{Images et voisinages}
+Soient $\Omega\subset\Z^2$ un domaine fini, $B=\{-1,0,1\}^2$ et
+$\Omega^\circ=\{p\in\Omega : p+B\subset\Omega\}$. Une image est un élément
+$I\in\R^\Omega$. Pour $p\in\Omega^\circ$, le \emph{voisinage} $\pi_pI\in\R^B\cong\R^9$ est
+défini par $(\pi_pI)(q)=I(p+q)$. Tout opérateur étudié est de la forme
+$G(I)(p)=g(\pi_pI)$, avec $g:\R^B\to\R_+$ indépendant de $p$ ; il commute donc avec les
+translations à l'intérieur du domaine.
+
+\subsection{Le semi-anneau max-plus}
+On note $\Rmax=(\R\cup\{-\infty\},\oplus,\otimes)$ avec $a\oplus b=\max(a,b)$ et
+$a\otimes b=a+b$. Les éléments neutres sont $-\infty$ et $0$.
+
+\begin{definition}[Dilatation et érosion plates]
+Pour $p\in\Omega^\circ$,
+\[
+\delta_BI(p)=\bigoplus_{q\in B}I(p-q),\qquad \varepsilon_BI(p)=\min_{q\in B}I(p+q).
+\]
+\end{definition}
+
+\begin{lemme}[Linéarité et dualité]\label{lem:lineaire}
+Pour tous $I,J$ et $a,b\in\R$ :
+(i) $\delta_B\bigl((a\otimes I)\oplus(b\otimes J)\bigr)=(a\otimes\delta_BI)\oplus(b\otimes\delta_BJ)$ ;
+(ii) $\varepsilon_BI=-\delta_B(-I)$ ;
+(iii) $\varepsilon_BI\le I\le\delta_BI$ sur $\Omega^\circ$.
+\end{lemme}
+\begin{proof}
+(i) résulte de l'associativité et de la commutativité du maximum et de la distributivité de
+$+$ sur $\max$. (ii) utilise $B=-B$ et $\min x=-\max(-x)$. (iii) découle de $0\in B$.
+\end{proof}
+
+\subsection{Les deux opérateurs}
+Soient
+\[
+K_x=\begin{pmatrix}-1&0&1\\-2&0&2\\-1&0&1\end{pmatrix},\qquad K_y=K_x^{\mathsf T},
+\qquad D_\bullet P=\langle K_\bullet,P\rangle=\sum_{q\in B}K_\bullet(q)P(q).
+\]
+\begin{definition}[Les deux gradients]\label{def:op}
+Pour $P\in\R^B$,
+\begin{equation}
+g_{\mathrm S}(P)=\tfrac18\bigl\|(D_xP,D_yP)\bigr\|_2,\qquad
+g_{\mathrm T}(P)=\max_BP-\min_BP,
+\end{equation}
+et $\GS(I)(p)=g_{\mathrm S}(\pi_pI)$, $\GT(I)(p)=g_{\mathrm T}(\pi_pI)$.
+\end{definition}
+Ainsi $\GT=\delta_BI-\varepsilon_BI$. La dilatation est linéaire sur $\Rmax$
+(lemme~\ref{lem:lineaire}), mais la différence $\GT$ ne l'est ni sur $\Rmax$ ni sur le corps
+$\R$ : l'adjectif « tropical » qualifie le calcul des deux termes. $\GT$ est le gradient de
+Beucher \citep{rivest1993}. La figure~\ref{fig:noyaux} représente les deux supports. Dans
+TinyIMG, ces opérateurs sont \code{Sobel::magnitude} et \code{Tropical::gradient} muni de
+\code{Tropical::flat3x3()}.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=.62,every node/.style={font=\footnotesize}]
+\foreach \v [count=\i from 0] in {-1,0,1,-2,0,2,-1,0,1}{
+  \pgfmathtruncatemacro\c{mod(\i,3)}\pgfmathtruncatemacro\r{div(\i,3)}
+  \pgfmathtruncatemacro\col{ifthenelse(\v<0,0,ifthenelse(\v>0,1,2))}
+  \ifcase\col \fill[blue!25] (\c,-\r) rectangle ++(1,-1);\or \fill[orange!35] (\c,-\r) rectangle ++(1,-1);\fi
+  \draw (\c,-\r) rectangle ++(1,-1); \node at (\c+.5,-\r-.5) {$\v$};}
+\node at (1.5,-3.6) {$K_x$};
+\begin{scope}[xshift=4.6cm]
+\foreach \v [count=\i from 0] in {-1,-2,-1,0,0,0,1,2,1}{
+  \pgfmathtruncatemacro\c{mod(\i,3)}\pgfmathtruncatemacro\r{div(\i,3)}
+  \pgfmathtruncatemacro\col{ifthenelse(\v<0,0,ifthenelse(\v>0,1,2))}
+  \ifcase\col \fill[blue!25] (\c,-\r) rectangle ++(1,-1);\or \fill[orange!35] (\c,-\r) rectangle ++(1,-1);\fi
+  \draw (\c,-\r) rectangle ++(1,-1); \node at (\c+.5,-\r-.5) {$\v$};}
+\node at (1.5,-3.6) {$K_y$};
+\end{scope}
+\begin{scope}[xshift=9.2cm]
+\foreach \c in {0,1,2}{\foreach \r in {0,1,2}{\fill[gray!20] (\c,-\r) rectangle ++(1,-1);
+  \draw (\c,-\r) rectangle ++(1,-1); \node at (\c+.5,-\r-.5) {$0$};}}
+\node at (1.5,-3.6) {$B$ plat (max et min)};
+\end{scope}
+\end{tikzpicture}
+\caption{Noyaux de Sobel et élément structurant plat.}\label{fig:noyaux}
+\end{figure}
+
+\section{Analyse comparative}
+
+\subsection{Structure de semi-norme}
+\begin{theoreme}[Semi-normes et noyaux]\label{th:seminorme}
+$g_{\mathrm S}$ et $g_{\mathrm T}$ sont des semi-normes sur $\R^B$. De plus,
+$g_{\mathrm T}(P)=2\min_{c\in\R}\|P-c\mathbf 1\|_\infty$, $\ker g_{\mathrm T}=\R\mathbf 1$ et
+$\dim\ker g_{\mathrm S}=7$.
+\end{theoreme}
+\begin{proof}
+$g_{\mathrm S}$ est la norme euclidienne composée avec une application linéaire
+$L:\R^9\to\R^2$. Pour $g_{\mathrm T}$, le minimum en $c$ de
+$\|P-c\mathbf1\|_\infty=\max(\max P-c,\,c-\min P)$ est atteint au milieu de l'étendue ; la
+formule exhibe une semi-norme quotient. Son annulation équivaut à $P$ constant. Enfin, $K_x$ et
+$K_y$ sont orthogonaux et non nuls, donc $L$ est de rang $2$ et $\dim\ker L=9-2$.
+\end{proof}
+\begin{corollaire}
+Il existe un espace de dimension $6$ de voisinages non constants, modulo les constantes,
+que Sobel ne distingue pas d'une région uniforme et que le gradient plat détecte.
+\end{corollaire}
+
+\subsection{Comparaison optimale}
+\begin{theoreme}[Constante optimale]\label{th:borne}
+Pour tout $P\in\R^B$,
+\begin{equation}
+0\le g_{\mathrm S}(P)\le\frac{\sqrt5}{4}\,g_{\mathrm T}(P),
+\end{equation}
+la constante $\sqrt5/4\approx0{,}559$ étant atteinte. Aucune constante $c>0$ ne vérifie
+$g_{\mathrm S}\ge c\,g_{\mathrm T}$.
+\end{theoreme}
+\begin{proof}
+Les deux semi-normes sont invariantes par ajout d'une constante et homogènes. Il suffit donc
+de maximiser $g_{\mathrm S}$ sur le cube $[0,1]^B$. Une fonction convexe atteint son maximum
+sur un cube en un sommet ; l'énumération exhaustive des $2^9=512$ sommets donne $\sqrt5/4$,
+atteint par
+$\left(\begin{smallmatrix}0&0&0\\0&0&1\\1&1&1\end{smallmatrix}\right)$, pour lequel
+$(D_x,D_y)=(2,4)$. La seconde assertion résulte du théorème~\ref{th:seminorme}.
+\end{proof}
+
+\subsection{Anisotropie}
+\begin{proposition}[Image affine]\label{prop:affine}
+Si $\pi_pI(q)=c+v^{\mathsf T}q$, avec $v=\|v\|_2(\cos\theta,\sin\theta)\ne0$, alors
+\begin{equation}
+\GS(I)(p)=\|v\|_2,\quad\GT(I)(p)=2\|v\|_1,\quad
+\rho(\theta)=\frac{\GT}{\GS}=2(|\cos\theta|+|\sin\theta|)\in[2,2\sqrt2].
+\end{equation}
+\end{proposition}
+\begin{proof}
+On a $D_xP=8v_x$ et $D_yP=8v_y$ ; sur $B$, $\max v^{\mathsf T}q=|v_x|+|v_y|=-\min v^{\mathsf T}q$.
+\end{proof}
+La figure~\ref{fig:aniso} confronte cette loi à des marches lissées
+$I(x)=\Phi(n^{\mathsf T}x/\sigma)$, évaluées au centre de la transition, où $\Phi$ est la
+fonction de répartition normale. La loi affine n'est qu'une limite : elle est presque absente
+pour $\sigma=0{,}5$ et approchée pour $\sigma=2$.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{figures/anisotropie.pdf}
+\caption{Anisotropie relative. À gauche, réponses théoriques pour un gradient unitaire. À
+droite, rapport théorique et rapports calculés sur des marches lissées.}\label{fig:aniso}
+\end{figure}
+
+\subsection{Marches et lignes fines}
+\begin{proposition}\label{prop:profils}
+Sans lissage : (i) pour une marche verticale de hauteur $h$, $\GS=h/2$ et $\GT=h$ sur les deux
+colonnes adjacentes au saut, et zéro ailleurs ; (ii) pour une ligne verticale d'un pixel de
+large, $\GS$ vaut $h/2$ sur les deux colonnes voisines et \emph{zéro sur la ligne}, tandis que
+$\GT=h$ sur ces trois colonnes.
+\end{proposition}
+\begin{proof}
+Calcul direct de $D_x$ et de l'étendue sur chaque colonne ; $D_y=0$ par invariance verticale.
+\end{proof}
+La figure~\ref{fig:profils} montre que le lissage réduit les amplitudes et élargit les
+réponses, mais conserve le zéro central de Sobel sur une ligne, par symétrie.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{figures/profils.pdf}
+\caption{Profils d'une marche (haut) et d'une ligne fine (bas), calculés par réimplémentation
+numérique des définitions. Les échelles verticales diffèrent entre panneaux.}\label{fig:profils}
+\end{figure}
+
+\subsection{Réponse au bruit}
+\begin{proposition}[Bruit blanc sans lissage]\label{prop:bruit}
+Si les neuf valeurs de $P$ sont indépendantes de loi $\mathcal N(0,s^2)$, alors
+$g_{\mathrm S}(P)$ suit une loi de Rayleigh de paramètre $s\sqrt3/4$, et
+\begin{equation}
+\E\,g_{\mathrm S}(P)=s\sqrt{\tfrac{3\pi}{32}}\approx0{,}543\,s,\qquad
+\E\,g_{\mathrm T}(P)=d_9\,s\approx2{,}970\,s,
+\end{equation}
+où $d_9=\int_{\R}\bigl(1-\Phi(t)^9-(1-\Phi(t))^9\bigr)\,dt$ est l'espérance de l'étendue de
+neuf variables normales réduites.
+\end{proposition}
+\begin{proof}
+$D_xP/8$ et $D_yP/8$ sont gaussiennes centrées de variance $12s^2/64=3s^2/16$, et de
+covariance nulle car $\langle K_x,K_y\rangle=0$ ; elles sont donc indépendantes. La seconde
+formule est celle de l'étendue d'un échantillon normal.
+\end{proof}
+Définissons l'indicateur $\kappa=\max G(\text{marche non bruitée})/\E\,G(\text{bruit seul})$.
+Sans lissage, $\kappa_S/\kappa_T=d_9/(2\sqrt{3\pi/32})\approx2{,}74$. Avec lissage, le bruit
+devient corrélé et nous estimons $\kappa$ par simulation (figure~\ref{fig:bruit}) : le rapport
+vaut environ $1{,}50$ à $\sigma=1$, $1{,}34$ à $\sigma=2$ et $1{,}29$ à $\sigma=4$. Cet
+indicateur décrit la séparation d'un seul pixel ; il ne prédit pas le score d'un classifieur
+utilisant des statistiques spatiales.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{figures/bruit.pdf}
+\caption{Indicateur $\kappa$ pour $h/s=1$ et rapport entre les deux opérateurs (simulation,
+graine $7$).}\label{fig:bruit}
+\end{figure}
+
+Une comparaison visuelle sur une scène synthétique est donnée à la figure~\ref{fig:scene}.
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{figures/scene.pdf}
+\caption{Scène synthétique lissée à $\sigma=1$, sans et avec bruit. $\tilde G$ désigne la
+carte divisée par son $99^{\mathrm e}$ centile ; la dernière colonne montre les écarts de
+répartition spatiale une fois cette échelle neutralisée.}\label{fig:scene}
+\end{figure}
+
+\subsection{Invariance du classifieur}
+\begin{theoreme}[Invariance d'échelle]\label{prop:invariance}
+Si chaque caractéristique issue du gradient est positivement homogène de degré un et
+d'écart-type non nul, remplacer $G$ par $\lambda G$, $\lambda>0$, ne change ni les variables
+standardisées, ni la trajectoire d'Adam à initialisation fixée, ni les probabilités prédites
+(en arithmétique exacte).
+\end{theoreme}
+\begin{proof}
+$(\lambda x_j-\lambda\mu_j)/(\lambda\sigma_j)=(x_j-\mu_j)/\sigma_j$. L'objectif et ses
+gradients ne dépendent que de ces variables et des étiquettes ; on conclut par récurrence sur
+les itérations.
+\end{proof}
+Le facteur $1/8$ est donc sans effet sur la décision, et les pertes de validation des deux
+modèles, calculées sur les mêmes pixels, sont comparables.
+
+\subsection{Synthèse}
+\begin{table}[ht]
+\centering\caption{Propriétés comparées.}\label{tab:synthese}
+\begin{tabularx}{\linewidth}{Xcc}
+\toprule
+Propriété & $\GS$ & $\GT$\\
+\midrule
+Structure & norme d'une application linéaire & semi-norme quotient\\
+Dimension du noyau dans $\R^9$ & $7$ & $1$\\
+Norme du gradient sur image affine & $\|v\|_2$ & $2\|v\|_1$\\
+Centre d'une ligne fine & $0$ & $h$\\
+$\E$ sous bruit blanc & $0{,}543\,s$ & $2{,}970\,s$\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Protocole expérimental}
+
+\subsection{Chaîne de traitement}
+
+La figure~\ref{fig:pipeline} résume la chaîne. Seules les fonctions de gradient proviennent
+des deux branches comparées ; le flou, les statistiques, l'amincissement et le seuillage sont
+communs. Cette chaîne diffère de celle du programme principal TinyIMG, qui possède son propre
+amincissement et un seuil relatif au maximum de l'image : les conclusions portent sur le banc
+d'essai décrit ici.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[font=\footnotesize,
+ box/.style={draw,rounded corners=2pt,align=center,minimum height=.95cm,text width=2.35cm},
+ arr/.style={-{Latex[length=2mm]},thick}]
+\node[box] (g) at (0,0) {Niveaux de gris\\BT.601, 0--255};
+\node[box] (b) at (3.4,0) {Flou gaussien\\$\sigma\in\{1,2,4\}$};
+\node[box,fill=blue!7] (s) at (7,.75) {$\GS$, $3\times3$};
+\node[box,fill=orange!14] (t) at (7,-.75) {$\GT$, $3\times3$};
+\node[box] (f) at (10.8,0) {21 caractéristiques\\standardisées};
+\node[box] (l) at (10.8,-2.2) {Régression\\logistique L2};
+\node[box] (n) at (7,-2.2) {NMS commune\\puis seuil};
+\node[box] (e) at (3.4,-2.2) {Appariement\\aux annotations};
+\draw[arr] (g)--(b); \draw[arr] (b.east)--(s.west); \draw[arr] (b.east)--(t.west);
+\draw[arr] (s.east)--(f.west); \draw[arr] (t.east)--(f.west);
+\draw[arr] (f)--(l); \draw[arr] (l)--(n); \draw[arr] (n)--(e);
+\end{tikzpicture}
+\caption{Chaîne expérimentale. Les deux branches colorées sont exécutées séparément ; un
+modèle est entraîné pour chacune.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Prétraitement et caractéristiques}
+
+L'image est convertie par $Y=0{,}299R+0{,}587V+0{,}114B$. Elle est lissée par un noyau
+gaussien séparable de rayon $\lceil3\sigma\rceil$. Un adaptateur convertit les valeurs
+\code{float} en \code{double} pour appeler les fonctions partagées, puis reconvertit leur
+sortie, sans écrêtage ni changement d'échelle. Le tableau~\ref{tab:features} détaille les
+$21$ variables.
+
+\begin{table}[ht]
+\centering
+\caption{Caractéristiques d'un pixel.}\label{tab:features}
+\begin{tabularx}{.92\linewidth}{Xcc}
+\toprule
+Groupe & Fenêtres & Nombre\\
+\midrule
+Réponse du gradient, par échelle & pixel & $3$\\
+Moyenne et maximum du gradient, par échelle & $3\times3$ & $6$\\
+Moyenne, maximum et écart-type du gradient, par échelle & $7\times7$ & $9$\\
+Intensité non lissée, moyenne et écart-type & pixel, $7\times7$ & $3$\\
+\midrule
+Total & & $21$\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Données et échantillonnage}
+
+Nous utilisons les partitions officielles de BSDS500 \citep{arbelaez2011} : $200$ images
+d'entraînement, $100$ de validation et $200$ de test. Un pixel est positif s'il est marqué par
+au moins trois annotateurs ; il est négatif si sa distance de Chebyshev à l'union des
+annotations dépasse $3$ pixels. Les autres pixels sont écartés. Un réservoir d'au plus $600$
+pixels par classe et par image d'entraînement est tiré avec la graine $12\,345$ ; chaque graine
+d'expérience ($12\,345$, $777$, $2024$) en sous-échantillonne au plus $400$ par classe. Les
+deux opérateurs reçoivent les mêmes pixels. La variabilité entre graines ne couvre donc que le
+sous-échantillonnage à l'intérieur de ce réservoir.
+
+Une marge de $18$ pixels, égale au rayon maximal du flou ($12$), des opérateurs ($3$) et des
+statistiques ($3$), est exclue de l'échantillonnage et de l'évaluation pour les deux branches.
+
+\subsection{Modèle et apprentissage}
+
+Pour les variables standardisées $z_i$ et les étiquettes $y_i\in\{0,1\}$,
+\[
+\mathcal L(w,b)=\frac1N\sum_{i=1}^N \ell\bigl(y_i,\,b+w^{\mathsf T}z_i\bigr)
++\frac{\lambda}{2}\|w\|_2^2,
+\]
+où $\ell$ est la perte logistique. L'optimisation utilise Adam \citep{kingma2015} en lot
+complet : pas $0{,}02$, $\lambda=10^{-3}$, $(\beta_1,\beta_2,\varepsilon)=(0{,}9;0{,}999;
+10^{-8})$, $400$ époques sans arrêt précoce. Le modèle retenu maximise le F1 par pixel au seuil
+$0{,}5$ sur l'échantillon de validation, évalué à la première époque puis toutes les cinq
+époques ; la perte de validation départage les égalités. L'entraînement étant équilibré, les
+sorties ne sont pas des probabilités calibrées pour la prévalence réelle des frontières.
+
+\begin{proposition}\label{prop:unique}
+Si l'échantillon contient les deux classes et $\lambda>0$, $\mathcal L$ admet un unique
+minimiseur.
+\end{proposition}
+\begin{proof}
+La hessienne de la perte logistique en $(w,b)$ est semi-définie positive ; le terme L2 la rend
+définie positive sur toute direction où $w\ne0$, et la direction pure en $b$ a une courbure
+strictement positive. La présence des deux classes assure la coercivité en $b$.
+\end{proof}
+La procédure à $400$ époques n'atteint pas nécessairement ce minimiseur : le modèle évalué est
+celui produit par la procédure, sélection d'époque comprise.
+
+\subsection{Amincissement et seuil}
+
+Une suppression des non-maxima est appliquée à la carte de probabilité, dans la direction du
+gradient de Sobel calculée à $\sigma=1$, pour les deux modèles. La comparaison est stricte
+d'un côté afin de réduire les plateaux. Ce choix commun neutralise la direction comme facteur,
+mais peut favoriser Sobel ; il fait l'objet d'une ablation (aucune NMS, direction $7\times7$).
+
+Le seuil est choisi sur la grille $\{0{,}01,\dots,0{,}99\}$ en maximisant le F global sur les
+images de validation de rang $11$ à $35$, puis figé pour le test. Le tableau~\ref{tab:roles}
+explicite l'usage des données.
+
+\begin{table}[ht]
+\centering
+\caption{Rôles des données.}\label{tab:roles}
+\begin{tabularx}{.94\linewidth}{lX}
+\toprule
+Sous-ensemble & Usage\\
+\midrule
+Entraînement (200) & Standardisation et ajustement des poids\\
+Validation (100) & Sélection de l'époque (pixels échantillonnés)\\
+Validation, rangs 1--10 & Trajectoires de convergence\\
+Validation, rangs 11--35 & Choix du seuil\\
+Test (200) & Contraste primaire ; courbes d'apprentissage exploratoires\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La sélection de l'époque et le choix du seuil partagent des images de validation. Cela ne
+contamine pas le test, mais les scores de validation sont optimistes. Aucun choix de
+configuration ne doit être révisé d'après les courbes calculées sur le test.
+
+\section{Évaluation}
+
+\subsection{Appariement de frontières}
+Soient $D$ les pixels détectés et $G_a$ ceux de l'annotation $a\in\{1,\dots,A\}$. Posons
+$\tau=0{,}0075\sqrt{W^2+H^2}$ et le graphe biparti $\mathcal G_a=(D\sqcup G_a,E_a)$, avec
+$E_a=\{(d,g):\|d-g\|_2\le\tau\}$. Un \emph{appariement} est un ensemble d'arêtes deux à deux
+sans sommet commun. Soit $\mathcal M_a$ un appariement de cardinalité maximale
+\citep{hopcroft1973} et $M_a\subseteq D$ les détections qu'il couvre.
+
+\begin{definition}[Précision et rappel]
+\[
+P_{\mathrm{BSDS}}=\frac{|\bigcup_aM_a|}{|D|},\quad
+P_{\mathrm{moy}}=\frac{\sum_a|M_a|}{A|D|},\quad
+R=\frac{\sum_a|M_a|}{\sum_a|G_a|},\quad F=\frac{2PR}{P+R}.
+\]
+\end{definition}
+\begin{proposition}\label{prop:precision}
+$P_{\mathrm{moy}}\le P_{\mathrm{BSDS}}$, avec égalité si et seulement si tous les $M_a$ sont
+égaux.
+\end{proposition}
+\begin{proof}
+Chaque $M_a$ est inclus dans l'union $U$, donc $\frac1A\sum_a|M_a|\le|U|$. Il y a égalité si
+et seulement si $M_a=U$ pour tout $a$.
+\end{proof}
+Le benchmark de Berkeley utilise $P_{\mathrm{BSDS}}$ ; le code actuel calcule
+$P_{\mathrm{moy}}$. Le protocole confirmatoire retient $P_{\mathrm{BSDS}}$, ce qui impose de
+corriger le code avant exécution. L'union dépendant de l'appariement retenu, les cartes
+exportées seront évaluées avec l'outil officiel, qui minimise aussi les distances. La marge
+exclue et la NMS propre au banc d'essai empêchent la comparaison avec les scores publiés.
+
+\section{Plan statistique}
+
+\paragraph{Critère primaire.} Pour chaque image de test $i$, soit $F_i$ le score obtenu à
+partir de ses comptes cumulés sur les annotateurs, au seuil figé. Avec la graine $12\,345$,
+\[
+\bar\Delta=\frac1n\sum_{i=1}^n\bigl(F_i^{\mathrm T}-F_i^{\mathrm S}\bigr),\qquad n=200.
+\]
+Nous rapportons $\bar\Delta$, son intervalle de confiance à $95\,\%$ par bootstrap apparié des
+images \citep{efron1993} avec $10\,000$ tirages, la taille d'effet $d_z$ et le nombre d'images
+favorisant chaque opérateur. Cet intervalle est conditionnel au modèle entraîné.
+
+Soit $\mu_\Delta=\E[\Delta_i]$ l'écart moyen sur la population d'images, conditionnellement
+aux deux modèles entraînés ; les images sont supposées indépendantes et identiquement
+distribuées. Pour des rééchantillons avec remise, de moyennes $\bar\Delta^{*}$, l'intervalle de
+niveau $1-\alpha$ est $[q^*_{\alpha/2},q^*_{1-\alpha/2}]$, quantiles de leur loi empirique, et
+$d_z=\bar\Delta/\widehat{\mathrm{sd}}(\Delta)$.
+
+\paragraph{Équivalence pratique.} L'absence de différence significative n'établit pas
+l'équivalence. Nous testons donc
+\[
+H_0:\ |\mu_\Delta|\ge\delta\qquad\text{contre}\qquad H_A:\ |\mu_\Delta|<\delta
+\]
+par la procédure à deux tests
+unilatéraux \citep{schuirmann1987,lakens2017} : l'équivalence est retenue si l'intervalle
+bootstrap à $90\,\%$ est inclus dans $[-\delta,\delta]$. La marge $\delta=0{,}005$ est fixée
+avant les exécutions confirmatoires, mais après consultation d'exécutions exploratoires.
+
+\paragraph{Analyses secondaires.} Précision, rappel et F globaux ; moyenne et écart-type sur
+trois graines ; variantes $7\times7$ selon un plan $2\times2$ (support $\times$ opérateur) ;
+ablations de la NMS et des caractéristiques ; courbes d'apprentissage ; convergence ;
+transfert vers NYU Depth V2 \citep{silberman2012}, dont les frontières dérivées de la
+profondeur ou des labels ne sont pas des annotations de contours. Les tests secondaires sont
+corrigés par famille selon \citet{holm1979}. Le temps de calcul ne sera comparé qu'au moyen de
+mesures répétées en ordre randomisé.
+
+\section{Observations exploratoires}
+\textbf{Statut.} Les mesures de cette section proviennent de l'archive
+\path{results/tropical3}, produite par une implémentation antérieure à l'adaptateur actuel,
+sans identification des fonctions utilisées, et avec $P_{\mathrm{moy}}$. Elles illustrent le
+protocole et ne testent aucune hypothèse.
+
+\begin{table}[ht]
+\centering\caption{Archive exploratoire, $200$ images de test, graine $12\,345$.}\label{tab:explo}
+\begin{tabular}{lccccc}
+\toprule
+Opérateur & Seuil & $P_{\mathrm{moy}}$ & $R$ & $F$ global & $F$ moyen/image\\
+\midrule
+Sobel & $0{,}84$ & $0{,}4163$ & $0{,}5239$ & $0{,}4640$ & $0{,}4508$\\
+Max-plus plat & $0{,}85$ & $0{,}4192$ & $0{,}5190$ & $0{,}4638$ & $0{,}4495$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+L'écart apparié moyen est $\bar\Delta=-0{,}0013$, d'intervalle bootstrap à $95\,\%$
+$[-0{,}0026;\,0{,}0001]$, avec $d_z=-0{,}13$ et $97$ images sur $200$ favorables au gradient
+plat (figure~\ref{fig:image}). L'intervalle est contenu dans $[-\delta,\delta]$, mais ceci ne
+vaut pas test d'équivalence puisque $\delta$ a été choisi après consultation de l'archive.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{figures/par_image.pdf}
+\caption{Comparaison appariée image par image (valeurs arrondies à $10^{-3}$). Orange : image
+favorable au gradient plat ; bleu : égalité ou image favorable à Sobel.}\label{fig:image}
+\end{figure}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{figures/apprentissage_seuil.pdf}
+\caption{Courbe d'apprentissage (une graine) et balayage du seuil sur la validation.}
+\label{fig:appr}
+\end{figure}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{figures/convergence.pdf}
+\caption{Trajectoires de validation à partir de l'époque $5$ (une graine ; $F$ de frontières
+sur $10$ images).}\label{fig:conv}
+\end{figure}
+
+Les courbes des deux opérateurs sont proches (figures~\ref{fig:appr} et~\ref{fig:conv}). La
+courbe d'apprentissage n'est pas monotone et ne permet pas de classer leur efficacité en
+données. Le tableau~\ref{tab:graines} montre que le signe de l'écart change avec la graine.
+
+\begin{table}[ht]
+\centering\caption{$F$ moyen par image selon la graine ($100$ images de test, seuil propre à
+chaque modèle).}\label{tab:graines}
+\begin{tabular}{lccc}
+\toprule
+Graine & Sobel & Max-plus plat & Différence\\
+\midrule
+$12\,345$ & $0{,}4432$ & $0{,}4425$ & $-0{,}0007$\\
+$777$ & $0{,}4423$ & $0{,}4371$ & $-0{,}0052$\\
+$2024$ & $0{,}4348$ & $0{,}4371$ & $+0{,}0023$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Résultats confirmatoires}
+Aucune exécution confirmatoire n'a encore été réalisée.
+\begin{table}[ht]
+\centering\caption{Contraste primaire, à remplir.}\label{tab:primaire}
+\begin{tabular}{lccc}
+\toprule
+Mesure & Sobel & Max-plus plat & Différence [IC]\\
+\midrule
+$P_{\mathrm{BSDS}}$ globale & \pending & \pending & \pending\\
+Rappel global & \pending & \pending & \pending\\
+$F$ global & \pending & \pending & \pending\\
+$F$ moyen par image (primaire) & \pending & \pending & \pending\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion et menaces à la validité}
+L'analyse établit des différences locales réelles : noyaux de dimensions différentes,
+anisotropie relative, traitement des lignes fines et sensibilité au bruit. Les observations
+exploratoires ne montrent pourtant qu'un faible écart de score. Plusieurs explications sont
+compatibles avec cela, sans être départagées ici : le lissage à $\sigma\ge1$ réduit les
+contrastes entre opérateurs ; les $18$ statistiques multi-échelles du gradient et les trois
+variables d'intensité peuvent compenser leurs différences ; la capacité linéaire du modèle
+peut être le facteur limitant. Une ablation sur les caractéristiques permettra de les examiner.
+
+\paragraph{Validité interne.} La direction de NMS issue de Sobel peut avantager cette branche.
+La sélection et la calibration partagent des images de validation.
+
+\paragraph{Validité de construit.} Le score dépend de la définition de la précision, de la
+tolérance, de la marge et du désaccord entre annotateurs.
+
+\paragraph{Validité externe.} Les conclusions empiriques sont limitées à un classifieur
+linéaire, à ces $21$ caractéristiques et à BSDS500. Les théorèmes de la section sur l'analyse
+comparative ne portent que sur le voisinage $3\times3$.
+
+\section{Conclusion}
+Le gradient de Sobel et le gradient morphologique plat sont deux semi-normes de géométries
+différentes : la première ignore un sous-espace de dimension $7$, la seconde les seules
+constantes. La standardisation neutralise leur différence d'échelle, non leur différence de
+forme. L'effet de cette dernière sur la détection apprise paraît faible dans l'archive
+disponible ; seul le protocole confirmatoire permettra de conclure.
+
+\appendix
+\section{Reproductibilité}
+Le script \path{make_figures.py} régénère les figures à partir des définitions (figures
+analytiques et synthétiques, avec NumPy et SciPy) et des fichiers \path{data/*.csv}
+(transcription de l'archive). Les définitions C++ se trouvent dans
+\path{include/method/sobel.h} et \path{include/method/tropical.h}. Pour chaque exécution
+confirmatoire, archiver :
+\begin{itemize}[nosep]
+\item le commit, l'état de l'arbre de travail et \code{run\_config.csv} ;
+\item les listes d'images, les graines et les seuils ;
+\item la version de l'évaluateur et les comptes par image ;
+\item le matériel, le compilateur et les bibliothèques.
+\end{itemize}
+Les images BSDS500 ne sont pas redistribuées.
+
+\emergencystretch=2em
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}

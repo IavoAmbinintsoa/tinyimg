@@ -217,7 +217,11 @@ int main(int argc, char** argv) {
 
     const std::string sobelLabel = "Sobel " + cfg(config, "sobel_support", "3") + "x"
                                  + cfg(config, "sobel_support", "3");
-    const std::string tplLabel = tropicalLabel(cfg(config, "tropical_variant", "flat7"));
+    const std::string tplLabel = tropicalLabel(cfg(config, "tropical_variant", "flat3"));
+    const std::string sobelImpl =
+        cfg(config, "sobel_implementation", "h3-local (avant adaptateur coeur)");
+    const std::string tplImpl =
+        cfg(config, "tropical_implementation", "h3-local (avant adaptateur coeur)");
     const int margin = toInt(cfg(config, "margin", "18"));
     const double tauScale = toDouble(cfg(config, "tau_scale", "0.0075"));
     const double tauFixed = toDouble(cfg(config, "tau_fixed", "0"));
@@ -248,6 +252,14 @@ int main(int argc, char** argv) {
     report << "  maximum et ecart-type sur des fenetres 3x3 et 7x7, statistiques de gris.\n";
     report << "  Seul l'operateur de gradient change : " << sobelLabel << " contre "
            << tplLabel << ".\n";
+    report << "- Implementation : " << sobelImpl << " contre " << tplImpl << ".\n";
+    if (config.count("sobel_border_px") && config.count("tropical_border_px"))
+        report << "  Bords laisses a zero : Sobel " << cfg(config, "sobel_border_px", "?")
+               << " px, tropical " << cfg(config, "tropical_border_px", "?") << " px.\n";
+    if (config.count("tropical_reference"))
+        report << "  Reference du programme principal TinyIMG : "
+               << (cfg(config, "tropical_reference", "") == "tinyimg-main" ? "oui" : "non")
+               << ".\n";
     report << "- Amincissement : suppression des non-maxima le long du gradient, avec\n";
     report << "  un Sobel de rayon " << cfg(config, "nms_radius", "1")
            << " (identique pour les deux operateurs).\n";
@@ -890,7 +902,7 @@ int main(int argc, char** argv) {
            << " --nyu-limit " << cfg(config, "nyu_limit", "50") << " \\\n";
     report << "  --seeds " << spacesToCommas(cfg(config, "seeds", "12345 777 2024"))
            << " --sobel-support " << cfg(config, "sobel_support", "3")
-           << " --tropical-variant " << cfg(config, "tropical_variant", "flat7")
+           << " --tropical-variant " << cfg(config, "tropical_variant", "flat3")
            << " --nms-radius " << cfg(config, "nms_radius", "1") << " \\\n";
     report << "  --tau-scale " << cfg(config, "tau_scale", "0.0075");
     if (tauFixed > 0.0) report << " --tau " << cfg(config, "tau_fixed", "0");

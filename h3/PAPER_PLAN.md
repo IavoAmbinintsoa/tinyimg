@@ -9,20 +9,14 @@ Sobel and Tropical Morphology for Learned Boundary Detection*
 **Type de papier** : étude expérimentale contrôlée / benchmark reproductible. Ce n'est
 pas une nouvelle méthode de détection de contours, ni une revendication d'état de l'art.
 
-**Message clé (run de référence + plan 2×2)** : à modèle, caractéristiques,
-pixels d'entraînement et protocole identiques, l'opérateur tropical ne domine pas
-Sobel. Sur la métrique BSDS un-à-un, Sobel garde un petit avantage de précision
-(ΔF = −0,0046). Le plan 2×2 montre que tous les effets estimés sont négatifs et
-petits ; seul l'effet de non-linéarité à support 7×7 exclut zéro (−0,0029
-[−0,0051 ; −0,0007]), tandis que les effets de support et l'interaction ne sont
-pas significatifs : l'écart ne s'attribue proprement ni au support ni à la
-non-linéarité, les deux contributions étant du même ordre (~−0,002). Le critère
-de convergence pré-spécifié sature, un critère de gain complémentaire est mixte,
-et les mesures de coût ne permettent pas d'attribuer un surcoût fiable à
-l'opérateur (les contrôles à support égal donnent 0,80× et 1,31×). Le signe du
-petit effet de précision dépend de la métrique (la consensus plusieurs-pour-un
-favorise le tropical). Le choix de l'opérateur est un compromis, pas un avantage
-gratuit.
+**État méthodologique (2026-12-10)** : H3 appelle maintenant les opérateurs du
+cœur TinyIMG. La comparaison de référence est `Sobel::magnitude` 3×3 contre
+`Tropical::gradient` avec `Tropical::flat3x3()`, comme dans `main.cpp`. Les
+comparaisons 7×7 restent secondaires ; Sobel 7×7 est une variante expérimentale
+propre à H3. Les chiffres des anciens paragraphes §4 proviennent des implémentations
+locales antérieures et sont conservés uniquement comme archive : ils ne constituent
+pas des résultats des opérateurs partagés et doivent être recalculés avant toute
+conclusion scientifique.
 
 ---
 
@@ -32,12 +26,12 @@ gratuit.
 |---|---|
 | Question principale | Un détecteur entraîné sur des réponses tropicales est-il plus précis et/ou plus rapide à converger qu'un détecteur entraîné sur des réponses de Sobel ? |
 | Sous-questions | Précision (F_τ), vitesse de convergence (métriques communes), efficacité en données, coût, robustesse multi-graines, transfert hors distribution |
-| Réponse (runs du 2026-12-10) | Précision (contraste pratique) : Sobel devant, ΔF_BSDS = −0,0046 [−0,0086 ; −0,0005], 80/200 images. Plan 2×2 : effets tous négatifs et petits ; seul le contraste non-linéarité à 7×7 exclut zéro (−0,0029 [−0,0051 ; −0,0007]) ; support et interaction non significatifs. Convergence : critère pré-spécifié saturé (0/4) ; critère de gain mixte (tropical 3, Sobel 1, égalité 1). Coût : mesures non concluantes (0,80× à 1,31× à support égal). La consensus du pilote donne +0,0044 et inverse le signe. |
-| Contribution principale | Décomposition propre des effets « taille de support » et « non-linéarité tropicale » via un plan factoriel 2×2, avec protocole et analyse statistique pré-spécifiés |
+| Réponse actuelle | À mesurer : les anciens chiffres du 2026-12-10 sont archivés, car ils ont été produits par les anciennes implémentations locales et ne valident pas l'adaptateur vers TinyIMG. |
+| Contribution principale | Mesure reproductible de l'effet des opérateurs réellement appelés par TinyIMG ; plan 2×2 et variantes 7×7 en analyses secondaires |
 | Public cible | Vision par ordinateur, traitement d'images mathématique, morphologie, apprentissage |
 | Longueur visée | 8 pages + références (conférence) ou article complet (IPOL/JMIV) |
 | Artefact | Code C++ autonome `h3/`, résultats CSV, figures SVG/PDF, release taguée et DOI Zenodo |
-| Statut | Run de référence et contrôles 2×2 exécutés (3 graines, 200 images de test) ; ablations (poids, NMS, caractéristiques, seuil) à exécuter ; manuscrit à rédiger (voir §3, §9 et §14) |
+| Statut | Adaptateur et vérification synthétique implémentés ; les anciens runs ne sont pas validés pour les nouveaux opérateurs ; résultats principaux à régénérer, ablations ensuite |
 
 ---
 
@@ -62,7 +56,7 @@ Le papier doit pouvoir être lu et évalué sans connaître H1, H2 ni aucun rapp
 
 | Dépendance dans le pilote | Risque | Action dans l'étude définitive |
 |---|---|---|
-| Poids tropicaux `u = (0, −4, −1,5, −13,5)` réglés antérieurement | Paramètres non justifiés dans H3 ; dépendance directe à H1 | Opérateur tropical **plat 7×7** comme primaire (sans paramètre) — fait ; variante pondérée en ablation, avec calibration synthétique refaite en annexe A — à faire |
+| Poids tropicaux `u = (0, −4, −1,5, −13,5)` réglés antérieurement | Paramètres non justifiés dans H3 ; dépendance directe à H1 | `Tropical::flat3x3()` comme référence (configuration du programme principal) ; flat7 et weighted7 en expériences secondaires |
 | τ = 4,3 px présenté comme « protocole H1 » | Dépendance documentaire | Dériver τ du standard BSDS : τ = 0,0075 × diagonale de l'image (≈ 4,3 px pour 481×321) — fait |
 | Direction de NMS empruntée à Sobel pour les deux opérateurs | Choix hérité, potentiellement favorable à Sobel | Justifier par la littérature (NMS de Canny) — à rédiger ; ablations NMS 7×7 et aucun NMS — faites ; direction tropicale — non implémentée |
 | Caractéristiques 21-D incluant des statistiques 3×3 et 7×7 | Le contexte multi-échelle peut masquer l'effet opérateur | Décrire comme choix du protocole ; ablation « opérateur seul » vs « jeu complet » — à faire |
@@ -97,9 +91,9 @@ Le papier doit pouvoir être lu et évalué sans connaître H1, H2 ni aucun rapp
 
 ### 2.2 Contributions revendiquées
 
-1. **Comparaison contrôlée.** Un plan factoriel 2×2 {Sobel, tropical} × {support 3×3,
-   support 7×7} qui sépare l'effet de la taille de support de l'effet de la non-linéarité
-   max-plus, à caractéristiques, échantillonnage et optimiseur identiques.
+1. **Comparaison contrôlée.** La mesure de référence réutilise Sobel et le tropical
+   configurés comme dans TinyIMG ; les expériences secondaires 7×7 séparent l'effet
+   du support de l'effet de la non-linéarité, à protocole identique.
 2. **Protocole de convergence honnête.** Mesure de la convergence sur des métriques
    communes aux deux modèles (AUC/AP/F_τ de validation), avec cibles absolues, censure
    et temps réel, au lieu de comparer des pertes non commensurables.
@@ -143,27 +137,32 @@ Le papier doit pouvoir être lu et évalué sans connaître H1, H2 ni aucun rapp
 d'appariement sont agrégés (protocole Berkeley, `boundaryPRfast.m`) ; ce n'est pas une
 vérité consensus et le nombre d'annotations par image intervient dans l'agrégat.
 
-### 3.2 Opérateurs : plan factoriel 2×2 + ablation
+### 3.2 Opérateurs : référence TinyIMG et expériences secondaires
 
-Le code contient déjà `flat3x3Weights()`, `flat7x7Weights()` et `weighted7x7Weights()`.
-Le plan définitif les exploite :
+L'adaptateur H3 appelle les fonctions de `include/method/sobel.h` et
+`include/method/tropical.h`. La configuration `flat3x3Weights()` retourne
+exactement `Tropical::flat3x3()`. La comparaison principale utilise les mêmes images
+lissées à chaque échelle σ ∈ {1, 2, 4}.
 
 | Opérateur | Support | Linéarité | Rôle |
 |---|---:|---|---|
-| Sobel 3×3 | 3×3 | linéaire (norme du gradient) | référence principale |
-| Tropical plat 3×3 | 3×3 | non linéaire max-plus | isole la non-linéarité à support égal |
-| Sobel 7×7 | 7×7 | linéaire | isole l'effet du support (implémenté) |
-| Tropical plat 7×7 | 7×7 | non linéaire max-plus | opérateur tropical principal, sans paramètre |
-| Tropical pondéré 7×7 | 7×7 | non linéaire max-plus | ablation de sensibilité aux poids |
+| Sobel 3×3 | 3×3 | norme du gradient | opérateur partagé `Sobel::magnitude`, référence |
+| Tropical plat 3×3 | 3×3 actif, bord 3 px | non linéaire max-plus | `Tropical::gradient(..., Tropical::flat3x3())`, référence |
+| Sobel 7×7 | 7×7 | linéaire | variante expérimentale H3, absente du cœur |
+| Tropical plat 7×7 | 7×7 | non linéaire max-plus | `Tropical::gradient` partagé avec configuration H3 secondaire |
+| Tropical pondéré 7×7 | 7×7 | non linéaire max-plus | `Tropical::gradient` partagé, configuration H3 secondaire |
 
 Définitions :
 
 ```
-Sobel r x r : G_S = sqrt(gx^2 + gy^2) / 8, noyaux separables derives d'une
-              gaussienne; normalisation telle qu'une marche d'amplitude 1
-              produise une reponse de 0,5 sur les deux supports.
+Sobel 3x3 du coeur TinyIMG : gx = convolve(I, kernelX),
+  gy = convolve(I, kernelY), G_S = sqrt(gx^2 + gy^2) / 8.
 
-Tropical plat : G_T(x) = max_{y in B} I(x+y) - min_{y in B} I(x+y),  B = 7x7 (ou 3x3).
+Tropical de reference : Tropical::gradient(I, Tropical::flat3x3()). Les poids
+  OFF excluent les offsets hors du carre actif 3x3 ; le coeur parcourt tout de
+  meme une fenetre 7x7 et laisse une bordure de 3 pixels a zero.
+Tropical flat7 secondaire : meme fonction, avec tous les poids actifs a zero.
+Sobel 7x7 secondaire : `sobelMagnitude7Experimental`, propre a H3 et absente du coeur.
 
 Tropical pondéré :
   b(dx,dy) = u(|dx|) + u(|dy|)
@@ -172,11 +171,16 @@ Tropical pondéré :
   G_{T,w}(x) = delta_b I(x) - epsilon_b I(x)
 ```
 
-* **Sobel 7×7** : dérivée de Gaussienne séparable 7×7 tronquée (σ ≈ 1,5), lissage de
-  somme 1, dérivée normalisée à 0,5 sur une marche unité, comme Sobel 3×3.
-* Le tropical plat 7×7 est **sans paramètre** : aucun réglage appris ailleurs.
-* La variante pondérée est une ablation ; ses poids sont recalibrés sur des images
-  synthétiques (annexe A), pas repris d'un travail antérieur.
+* Les conversions de l'adaptateur sont `float` → `double` à l'entrée et `double` →
+  `float` à la sortie, sans changement d'intensité, clamp ni normalisation.
+* Les images H3 restent dans l'échelle de gris 0–255. Sobel conserve `/8` ; le
+  tropical conserve sa différence brute dilatation-érosion. Les amplitudes ne sont
+  pas forcées à coïncider ; les caractéristiques sont standardisées ensuite par modèle.
+* Les bords sont ceux du cœur : un pixel nul pour Sobel 3×3 et trois pixels nuls
+  pour `Tropical::gradient`, même quand les poids activent seulement flat3. La
+  variante Sobel7 H3 conserve sa propre bordure de trois pixels.
+* Flat7 et weighted7 restent configurations secondaires. Les poids pondérés ne
+  sont pas une configuration du programme principal TinyIMG.
 
 ### 3.3 Caractéristiques
 
@@ -256,17 +260,16 @@ Ablation : jeu « opérateur seul » (les 3 cartes de gradient) vs jeu complet.
 
 ### 3.7 Plan statistique
 
-* **Critère primaire pré-spécifié** : ΔF_BSDS test, tropical plat 7×7 vs Sobel 3×3,
-  graine 12345, bootstrap apparié sur les 200 images. Les autres graines servent à la
-  robustesse (moyenne ± écart-type, Δ par graine), pas à choisir le résultat.
-* **Critères secondaires** : autres contrastes du plan 2×2, convergence, courbe
+* **Critère primaire pré-spécifié** : ΔF_BSDS test, tropical plat 3×3 vs Sobel 3×3,
+  avec les fonctions du cœur TinyIMG, graine 12345, bootstrap apparié sur les 200
+  images. Les autres graines servent à la robustesse (moyenne ± écart-type, Δ par
+  graine), pas à choisir le résultat.
+* **Critères secondaires** : contrastes 7×7 du plan factoriel, convergence, courbe
   d'apprentissage, NYU, coût. Correction de Holm–Bonferroni par famille ; les analyses
   non pré-spécifiées sont étiquetées exploratoires.
-* **Puissance** : sur le run de référence BSDS un-à-un, l'écart-type des différences
-  par image est ≈ 0,030 (d_z = −0,15 pour Δ = −0,0046, n = 200), soit une erreur-type
-  d'environ 0,0021. L'IC bootstrap est cohérent. Le papier rapporte l'IC et la taille
-  d'effet, pas seulement une p-valeur ; les contrôles 2×2 sont exécutés (voir §4.2)
-  et la correction de Holm sur cette famille reste à appliquer dans l'analyse finale.
+* **Puissance** : l'écart-type et l'erreur-type doivent être recalculés à partir des
+  runs utilisant l'adaptateur. Les estimations de l'ancien run figurent en §4 seulement
+  comme archives et ne dimensionnent pas encore la comparaison de référence actuelle.
 * **Multi-graines** : moyenne ± écart-type ; le Δ par graine est reporté ; pas de test
   inférentiel sur 3–5 graines.
 * **Courbe** : bootstrap sur les images et les graines pour les IC des points et des
@@ -276,29 +279,35 @@ Ablation : jeu « opérateur seul » (les 3 cartes de gradient) vs jeu complet.
 
 | Run | Opérateurs | Graines | Tailles | Test | Statut |
 |---|---|---|---:|---:|---|
-| Pilote | Sobel3, Tropical7 pondéré | 3 | 1–200 | 50 / 200 | fait (métrique consensus, non définitif) |
-| Principal | Sobel3, Tropical7 plat | 3 | 200 | 200 | **fait** (run de référence 2026-12-10) |
-| Courbe | Sobel3, Tropical7 plat | 3 | 1–200 | 50 | **fait** (incluse dans le run de référence) |
-| Convergence | Sobel3, Tropical7 plat | 3 | 200 | 200 | **fait** (incluse dans le run de référence) |
-| Factoriel | + Tropical3, Sobel7 | 3 | 200 | 200 | **fait** (2026-12-10 ; `results/sobel7`, `results/tropical3` ; analyse `h3_compare` → `results/2x2`) |
-| Ablations | pondéré, NMS (7×7, aucun), features, seuil | 3 | 200 | 200 | câblées ; non exécutées (seul NMS 3×3 est dans le run de référence) |
-| NYU | Sobel3, Tropical7 plat | 1–3 | 200 | 50–200 | **fait** (50 images, 1 graine, 2 vérités) |
+| Pilote historique | anciennes implémentations locales | 3 | 1–200 | 50 / 200 | archivé ; non valide pour le code actuel |
+| Principal | Sobel3 du cœur, Tropical flat3 du cœur | 3 | 200 | 200 | à exécuter avec l'adaptateur actuel |
+| Courbe | mêmes opérateurs de référence | 3 | 1–200 | 50 | à exécuter |
+| Convergence | mêmes opérateurs de référence | 3 | 200 | 200 | à exécuter |
+| Secondaire 2×2 | + Tropical flat7 du cœur et Sobel7 expérimental H3 | 3 | 200 | 200 | anciens runs archivés ; à recalculer pour les nouveaux opérateurs |
+| Ablations | pondéré, NMS (7×7, aucun), features, seuil | 3 | 200 | 200 | à exécuter ou recalculer avec l'adaptateur |
+| NYU | opérateurs de référence | 1–3 | 200 | 50–200 | à exécuter avec les fonctions partagées |
 
-Budget mesuré : le run de référence complet (8 tailles, 3 graines, 200 images de test,
-25 images de calibration, 50 images NYU) prend environ 25 minutes CPU sans GPU. Le
-balayage de seuil BSDS domine le coût ; les entraînements font quelques secondes par
-modèle. Les contrôles 2×2 ajoutent deux runs de la même taille.
+Les durées et effectifs décrits dans les anciens rapports sont historiques. Mesurer à
+nouveau le coût sur les runs actuels ; le balayage BSDS et les extractions doivent
+être chronométrés avec les nouvelles métadonnées.
 
 ---
 
 ## 4. Résultats à reporter
 
-### 4.1 Précision (résultat principal)
+> Les chiffres de cette section proviennent d'exécutions antérieures à l'adaptateur.
+> Ils sont conservés comme archives exploratoires, pas comme résultats des opérateurs
+> du cœur TinyIMG. Recalculer les mesures avec la comparaison de référence Sobel3 vs
+> tropical flat3 avant de tirer une conclusion.
+
+### 4.1 Précision (résultat principal à recalculer)
 
 Tableau : P, R, F_BSDS, IC bootstrap, images gagnées, d_z, seuil calibré.
 
-Résultat du **run de référence** (métrique BSDS un-à-un, tropical plat 7×7, graine
-12345, 200 images de test) :
+**Archive non valide pour les opérateurs partagés.** Les valeurs suivantes proviennent
+du run local 2026-12-10 (tropical plat 7×7 et anciennes implémentations H3), avant
+l'adaptateur. Elles sont conservées pour la traçabilité seulement ; les résultats de
+référence Sobel3 contre tropical flat3 restent à calculer avec le code actuel :
 
 * Sobel3 : seuil 0,84 ; P = 0,4163 ; R = 0,5239 ; F_BSDS global = 0,4640 ;
   F moyen/image = 0,4508.
@@ -314,10 +323,11 @@ plusieurs-pour-un, tropical pondéré) donnait +0,0035 [0,0013 ; 0,0058], 128/20
 images. Le changement de métrique et d'opérateur inverse le signe ; c'est précisément
 pourquoi le protocole corrigé remplace ce chiffre.
 
-### 4.2 Décomposition 2×2 support × non-linéarité (résultats scientifiques principaux)
+### 4.2 Décomposition 2×2 support × non-linéarité (archive secondaire à recalculer)
 
-Contrôles exécutés avec le même protocole que le run de référence (3 graines,
-200 images de test, NMS 3×3, marge 18 px). Les cellules sont lues dans les runs
+Archive expérimentale produite avant l'adaptateur (3 graines, 200 images de test,
+NMS 3×3, marge 18 px). Ces nombres ne mesurent pas les fonctions partagées ; ils sont
+conservés à titre d'historique. Les cellules sont lues dans les anciens runs
 `tropical3` (support 3) et `sobel7` (support 7) ; le run `full` sert de contrôle
 de cohérence.
 
@@ -433,8 +443,8 @@ Contrastes appariés par image (graine 12345, Δ = gauche − droite, IC bootstr
 
 ### 4.8 Ablations
 
-1. **Support** : Sobel3 vs Sobel7 ; Tropical3 vs Tropical7 — *fait*, voir §4.2.
-2. **Non-linéarité** : Sobel3 vs Tropical3 ; Sobel7 vs Tropical7 — *fait*, voir §4.2.
+1. **Support** : Sobel3 vs Sobel7 ; Tropical3 vs Tropical7 — ancien plan archivé ; recalculer, voir §4.2.
+2. **Non-linéarité** : Sobel3 vs Tropical3 ; Sobel7 vs Tropical7 — ancien plan archivé ; recalculer, voir §4.2.
 3. **Poids** : Tropical7 plat vs pondéré (poids calibrés en annexe A).
 4. **NMS** : NMS 3×3 (référence), NMS 7×7 et aucun NMS (`--nms-radius 0`). Une
    direction dérivée de la réponse tropicale reste une extension possible ; elle n'est
@@ -577,20 +587,20 @@ des travaux réellement lus, et ne pas inventer de lien théorique.
 
 | Semaine | Tâches | Livrable |
 |---|---|---|
-| 1 | Implémenter Sobel7, sélecteur d'opérateur/poids, métriques par époque (AUC/AP), NMS alternatif, NYU profondeur ; tests unitaires | Code + tests |
-| 2 | Lancer runs principaux, courbe 200 images, convergence, 3 graines (5 si budget), factoriel 2×2, ablations ; figer les artefacts | CSV + figures |
+| 1 | Brancher l'adaptateur TinyIMG, vérifier ses sorties synthétiques, étiqueter les variantes expérimentales, vérifier les métadonnées | Code + vérifications |
+| 2 | Recalculer le run principal flat3, convergence, courbe et transfert ; lancer les variantes 7×7 secondaires ; figer les artefacts | CSV + figures |
 | 3 | Analyse statistique, ajustements de courbe, tableaux, figures finales | Résultats verrouillés |
 | 4 | Rédaction (intro, related work, méthode, résultats, discussion) | Draft complet |
 | 5 | Relecture interne, reproduction depuis un clone propre, corrections, arXiv/soumission | Manuscrit + artefact |
 
 ### 9.2 Priorités en cas de temps limité
 
-1. Run principal (Sobel3 vs Tropical7 plat), 3 graines, 200 images (5 si budget). — *fait*
-2. Convergence sur métriques communes. — *fait*
-3. Courbe d'apprentissage 200 images. — *fait* (50 images de test)
-4. Ablation support/non-linéarité (Tropical3, Sobel7). — *fait* (plan 2×2, §4.2)
-5. NMS et poids pondéré. — *à faire*
-6. NYU profondeur. — *fait* (50 images, 1 graine)
+1. Run principal (Sobel3 partagé vs Tropical flat3 partagé), 3 graines, 200 images. — à exécuter
+2. Convergence sur métriques communes. — à recalculer
+3. Courbe d'apprentissage jusqu'à 200 images. — à recalculer
+4. Ablations support/non-linéarité 7×7, clairement étiquetées expérimentales. — à recalculer
+5. NMS et poids pondéré. — à faire avec métadonnées actuelles
+6. NYU profondeur. — à recalculer avec les fonctions partagées
 7. Analyses exploratoires. — *à faire*
 
 ### 9.3 Risques et parades
@@ -601,7 +611,7 @@ des travaux réellement lus, et ne pas inventer de lien théorique.
 | Le désavantage tropical change avec Sobel7 (effet de support) | Résultat clé : l'écart vient du support, pas de la non-linéarité ; recentrer la discussion |
 | Les métriques communes saturent à l'époque 1 | Conclusion « pas de différence de vitesse mesurable » ; évaluation dense précoce + perte en secondaire |
 | Effet trop petit pour une conférence vision | Cibler IPOL/JMIV/GRETSI, insister sur la méthode et la reproductibilité |
-| Temps de calcul | Prioriser §9.2 ; le run de référence prend ≈ 25 min CPU, les contrôles 2×2 ajoutent deux runs comparables |
+| Temps de calcul | Prioriser §9.2 ; remesurer avec l'adaptateur et les configurations de référence actuelles |
 | Fuite H1/H2 | Checklist §1.3 ; relecture dédiée |
 
 ---
@@ -712,19 +722,21 @@ les ablations restantes.
 
 ## 14. Décisions à valider
 
-État au 2026-12-10. Les décisions 1–4, 6 et 7 ont été appliquées au run de référence ;
-les chiffres du §4 en dépendent. Les décisions 5, 8 et 9 ont été validées le
-2026-12-10 : contrôles à support égal sur 3 graines et 200 images de test, cible
-IPOL/JMIV (article complet), rédaction en français d'abord. La décision 10 (auteurs
-et affiliations) reste à fournir avant la rédaction.
+État au 2026-12-10. L'adaptateur vers le cœur est en place et vérifié sur des images
+synthétiques. Les runs décrits dans l'ancienne version de ce plan précèdent cet
+adaptateur ; régénérer les résultats principaux avant toute conclusion. Les décisions
+relatives à la cible IPOL/JMIV et à la rédaction en français restent valables. La
+décision 10 (auteurs et affiliations) reste à fournir avant la rédaction.
 
-1. **Opérateur tropical primaire** — *appliqué au run de référence* : plat 7×7 sans
-   paramètre (`--tropical-variant flat7`). Le pondéré 7×7 reste une ablation
-   (`weighted7`), avec poids à recalibrer en annexe A avant toute revendication.
-2. **Métrique principale** — *appliquée au run de référence* : F_BSDS un-à-un,
+1. **Opérateur tropical de référence** — `Tropical::flat3x3()` comme dans le
+   programme principal TinyIMG (`--tropical-variant flat3`). Flat7 et weighted7 sont
+   des expériences secondaires H3 ; l'emploi du code cœur pour flat7 ne le transforme
+   pas en configuration du programme principal.
+2. **Métrique principale** — choix de protocole à appliquer aux nouveaux runs : F_BSDS un-à-un,
    annotation par annotation, agrégation des compteurs. La métrique consensus du
-   pilote est secondaire. Revenir à la consensus comme critère primaire changerait
-   le signe du résultat principal (+0,0044 au lieu de −0,0046) ; ce choix doit être
+   pilote est secondaire. Dans l'archive, la métrique consensus donnait un signe
+   différent des anciens scores F_BSDS ; recalculer les deux mesures avant de les
+   comparer ou de choisir la métrique primaire. Ce choix doit être
    explicite si vous le souhaitez.
 3. **Tolérance et marge** — *proposé et implémenté* : τ = 0,0075 × diagonale et marge
    18 px (dérivée des rayons de flou/support/statistiques). Une valeur fixe `--tau`
@@ -733,11 +745,11 @@ et affiliations) reste à fournir avant la rédaction.
    3 votes (nombre d'annotations variable), évaluation par annotation. Si vous voulez
    un entraînement sur une seule annotation (plus proche de l'évaluation), c'est un
    changement de protocole à valider.
-5. **Contrôles de support** — *validé et exécuté le 2026-12-10* : le contraste pratique
-   Sobel 3×3 vs tropical plat 7×7 reste le résultat de référence ; les contrastes à
-   support égal (Sobel 7×7 vs tropical 7×7, Sobel 3×3 vs tropical 3×3) sont les
-   résultats scientifiques principaux et ont été exécutés avec 3 graines et 200 images
-   de test (`results/sobel7`, `results/tropical3` ; analyse §4.2).
+5. **Contrôles de support** — la comparaison primaire est Sobel 3×3 contre tropical
+   flat3, à exécuter avec le nouvel adaptateur. Les expériences de support 7×7 restent
+   secondaires ; les anciens
+   fichiers `results/sobel7` et `results/tropical3` ont été produits avant l'adaptateur
+   et ne constituent pas des mesures de ces fonctions partagées.
 6. **NMS** — *fixé* : Sobel 3×3 pour les deux opérateurs ; ablations NMS 7×7 et
    aucun NMS. La direction tropicale n'est pas implémentée.
 7. **Graines** — *proposé* : 3 graines (12 345, 777, 2024) pour le run de référence,

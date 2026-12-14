@@ -5,9 +5,12 @@
 > **H3** : un modèle entraîné sur les contours tropicaux converge-t-il plus vite et
 > avec une meilleure précision qu'un modèle entraîné sur les contours de Sobel ?
 
-Le dépôt ne contient aucun résultat H3 antérieur : les chiffres produits ici sont
-des mesures nouvelles. Le seul PDF présent (`docs/cs180_disc2_solutions.pdf`) est
-un corrigé CS180 sur le sténopé et le RGB, sans rapport avec cette expérience.
+Les répertoires `results/` contiennent des mesures produites avant le branchement
+de H3 sur les opérateurs partagés. Leurs `run_config.csv` ne consignent pas
+l'implémentation ; ces fichiers sont donc des archives exploratoires et ne valident
+pas le code actuel. Il faut régénérer les résultats avant de les utiliser comme
+résultats scientifiques. Les nouveaux runs inscrivent désormais l'implémentation,
+la configuration, l'échelle des intensités et les bords dans `run_config.csv`.
 
 ## Données
 
@@ -31,10 +34,12 @@ Le nombre d'annotations humaines **varie d'une image à l'autre** (généralemen
   négatif = pixel situé à plus de **3 px** de toute annotation. Échantillonnage
   équilibré (400 positifs / 400 négatifs par image), graine fixe ; les deux
   opérateurs voient exactement les mêmes pixels.
-* **Évaluation** : chaque annotation humaine est évaluée **séparément**, puis les
-  compteurs d'appariement sont agrégés, comme dans le benchmark Berkeley
-  (`boundaryPRfast.m`). Ce n'est donc pas une vérité consensus, et le nombre
-  d'annotations par image intervient dans l'agrégat.
+* **Évaluation H3** : chaque annotation humaine est évaluée **séparément**, puis les
+  compteurs sont agrégés. H3 utilise un appariement biparti de cardinalité maximale
+  (Hopcroft--Karp) et sa propre agrégation ; ce calcul n'est pas l'évaluateur officiel
+  Berkeley (CSA++), donc ses scores ne doivent pas être assimilés aux scores publiés.
+  Ce n'est pas une vérité consensus, et le nombre d'annotations par image intervient
+  dans l'agrégat.
 
 La marge de bord est de **18 px** : rayon de flou maximal (12) + rayon de support
 (3) + rayon des statistiques (3), indépendamment de l'opérateur.
@@ -57,19 +62,31 @@ Pour chaque `G_σ`, six descripteurs : `G`, moyenne 3×3, max 3×3, moyenne 7×7
 max 7×7, écart-type 7×7. Plus trois descripteurs globaux : niveau de gris,
 moyenne 7×7, écart-type 7×7. Total : **21 caractéristiques**.
 
-* **Sobel 3×3** (référence) : `‖∇I‖₂ / 8`, noyaux 3×3.
-* **Tropical plat 7×7** (opérateur primaire) : `δ_b(I) − ε_b(I)` avec des poids
-  **plats** `b(dx,dy) = 0` sur toute la fenêtre 7×7 (gradient morphologique carré).
-  Seuls `+`, `max`, `min` sont utilisés.
-* **Contrôles** : `--sobel-support 7` (Sobel 7×7, même support que le tropical),
-  `--tropical-variant flat3` (tropical 3×3, même support que Sobel 3×3) et
-  `--tropical-variant weighted7` (poids du pilote, `u = (0, −4, −1.5, −13.5)`).
+* **Sobel 3×3** (référence) : appel direct à `Sobel::magnitude` dans le cœur
+  TinyIMG, avec sa réponse `sqrt(gx² + gy²) / 8`.
+* **Tropical plat 3×3** (référence du programme principal) : poids retournés par
+  `Tropical::flat3x3()`, transmis à `Tropical::gradient`. C'est la comparaison
+  principale de H3 : les deux fonctions du cœur reçoivent la même image lissée.
+* **Expériences secondaires** : le tropical plat 7×7 et pondéré 7×7 appellent aussi
+  `Tropical::gradient`, mais utilisent des configurations H3 distinctes de celle du
+  programme principal. `--sobel-support 7` utilise `sobelMagnitude7Experimental`,
+  une variante propre à H3, absente du cœur TinyIMG.
 
-Le contraste principal `Sobel 3×3` vs `tropical plat 7×7` est une comparaison
-**pratique** : taille de fenêtre et non-linéarité tropicale y restent confondues.
-Les contrastes **à support égal** (Sobel 7×7 vs tropical 7×7, Sobel 3×3 vs
-tropical 3×3) isolent la non-linéarité et constituent les résultats scientifiques
-principaux.
+L'adaptateur convertit les valeurs de `GrayImage` (`float`) en `FloatImage`
+(`double`), sans changer l'intensité (les niveaux de gris H3 restent dans l'échelle
+0–255), puis reconvertit la sortie en `float`. Aucune normalisation, saturation ou
+correction d'échelle n'est ajoutée : Sobel conserve le facteur `/8`, le tropical
+renvoie la différence brute dilatation-érosion. Les deux réponses peuvent donc
+avoir des amplitudes différentes ; la standardisation des caractéristiques est
+faite ensuite, séparément pour chaque modèle.
+
+Les bords suivent les fonctions appelées : Sobel 3×3 laisse un pixel à zéro ;
+`Tropical::gradient` laisse toujours trois pixels à zéro, y compris avec les poids
+`flat3x3` (sa boucle parcourt une fenêtre 7×7). Le flou gaussien H3 est appliqué
+avant l'opérateur avec les mêmes σ ∈ {1, 2, 4} pour les deux modèles ; chaque
+échelle est passée directement aux fonctions du cœur. Le NMS à rayon 1 emploie
+également `Sobel::direction` du cœur. Les options 7×7 restent secondaires et sont
+étiquetées selon leur implémentation dans chaque `run_config.csv`.
 
 Les caractéristiques sont standardisées avec la moyenne et l'écart-type de
 l'ensemble d'entraînement, **par modèle** : une échelle tropicale différente de
@@ -142,14 +159,18 @@ graine.
 * Seul l'opérateur de gradient change ; l'extraction est chronométrée séparément.
 * Trois graines pour vérifier que le résultat ne dépend pas d'un tirage.
 * Test final sur 200 images jamais utilisées pour l'entraînement ni pour le seuil.
-* `run_config.csv` enregistre tous les paramètres effectifs du run.
+* `run_config.csv` enregistre les paramètres, `operator_source`, les implémentations
+  exactes, le nom de variante et les poids tropicaux, la conversion `float`/`double`, l'échelle des
+  réponses, les bords et l'implémentation de la direction utilisée par le NMS. Les anciens fichiers `results/*/run_config.csv` n'ont pas
+  ces champs : ils restent des résultats historiques de l'ancienne implémentation.
 
 ## Limites assumées
 
 * Un seul modèle linéaire (régression logistique). Les conclusions ne s'étendent
   pas directement à un CNN ni à un autre classifieur.
-* Le contraste principal 3×3 vs 7×7 est une comparaison pratique ; les contrastes
-  à support égal sont fournis par des runs séparés.
+* La comparaison principale utilise les deux opérateurs 3×3 du cœur TinyIMG.
+  Les configurations 7×7 sont des expériences secondaires ; Sobel 7×7 est propre
+  à H3 et n'est pas une implémentation du cœur.
 * Le nombre d'annotations humaines varie selon l'image ; le seuil de votes à
   l'entraînement et l'agrégat par annotation à l'évaluation sont deux choix de
   protocole distincts.
@@ -159,10 +180,14 @@ graine.
   indicatives.
 * Les courbes d'apprentissage utilisent 50 images de test, le résultat final 200.
 
-## Résultats du run complet (2026-12-10)
+## Résultats historiques à recalculer
 
-Run de référence : 200 images d'entraînement, 400 époques, 3 graines, 200 images
-de test ; tropical plat 7×7, NMS 3×3, marge 18 px.
+Les tableaux ci-dessous décrivent les runs archivés du 2026-12-10, avant l'adaptateur
+vers les opérateurs du cœur. Leurs anciennes implémentations Sobel et tropicales sont
+celles qui ont produit les mesures ; elles ne doivent pas être citées comme résultats
+de `Sobel::magnitude` et `Tropical::gradient`. Le protocole de référence actuel est
+Sobel 3×3 contre tropical `flat3` (configuration de `main.cpp`), avec NMS 3×3 et
+marge 18 px. Les expériences 7×7 sont secondaires, dont Sobel 7×7 expérimental H3.
 
 | Opérateur | Seuil | P global | R global | F_BSDS global | F moyen/image | F_consensus |
 |---|---:|---:|---:|---:|---:|---:|
@@ -244,20 +269,22 @@ Contrastes appariés par image (Δ = gauche − droite, IC bootstrap 95 %,
 Le rapport détaillé est généré par `h3_compare` :
 
 ```bash
-./build/h3_compare results/full results/sobel7 results/tropical3 results/2x2
+./build/h3_compare results/secondary_flat7 results/secondary_sobel7 \
+  results/core_flat3 results/secondary_2x2
 ```
 
-`RAPPORT_2X2.md` est une copie de `results/2x2/RAPPORT_2X2.md`.
+Le rapport secondaire est écrit dans `results/secondary_2x2/`.
 
-Le rapport du run de référence, les tableaux et les courbes SVG sont générés à
-partir des CSV par `h3_report` et `h3_plot` :
+Le rapport, les tableaux et les courbes SVG sont générés à partir des CSV par
+`h3_report` et `h3_plot`. Les rapports déjà présents avec les anciens CSV sont
+également historiques ; après un nouveau run, régénérez-les :
 
 ```bash
-./build/h3_report results/full
-./build/h3_plot   results/full
+./build/h3_report results/core_flat3
+./build/h3_plot   results/core_flat3
 ```
 
-`RAPPORT_H3.md` est une copie du rapport généré ; `results/full/` contient
+`RAPPORT_H3.md` est une copie du rapport généré ; `results/core_flat3/` contient
 `summary.txt`, les CSV de détail et les SVG. Les trois SVG sont aussi copiés à la
 racine `h3/` pour que les liens du rapport fonctionnent depuis cette copie. Le
 rapport ne contient aucune valeur codée en dur : protocole, métriques et verdicts
@@ -274,42 +301,7 @@ ctest --test-dir build --output-on-failure
 ./build/h3_experiment \
   --bsr-root data/BSR/BSDS500/data \
   --nyu /mnt/disk/Download/nyu_depth_v2_labeled.mat \
-  --out results/full \
-  --train-sizes 1,2,5,10,25,50,100,200 \
-  --max-epochs 400 --eval-every 5 --lr 0.02 \
-  --threshold-images 25 --convergence-images 10 \
-  --test-curve-limit 50 --test-final-limit 0 \
-  --seed-test-limit 100 --nyu-limit 50 \
-  --seeds 12345,777,2024 \
-  --sobel-support 3 --tropical-variant flat7 --nms-radius 1
-
-./build/h3_report results/full
-./build/h3_plot   results/full
-cp results/full/RAPPORT_H3.md RAPPORT_H3.md
-```
-
-Contrôles à support égal (mêmes options, seuls `--out`, `--sobel-support` et
-`--tropical-variant` changent) :
-
-```bash
-# Sobel 7x7 contre tropical plat 7x7 (support egal)
-./build/h3_experiment \
-  --bsr-root data/BSR/BSDS500/data \
-  --nyu /mnt/disk/Download/nyu_depth_v2_labeled.mat \
-  --out results/sobel7 \
-  --train-sizes 1,2,5,10,25,50,100,200 \
-  --max-epochs 400 --eval-every 5 --lr 0.02 \
-  --threshold-images 25 --convergence-images 10 \
-  --test-curve-limit 50 --test-final-limit 0 \
-  --seed-test-limit 100 --nyu-limit 50 \
-  --seeds 12345,777,2024 \
-  --sobel-support 7 --tropical-variant flat7 --nms-radius 1
-
-# Sobel 3x3 contre tropical plat 3x3 (support egal)
-./build/h3_experiment \
-  --bsr-root data/BSR/BSDS500/data \
-  --nyu /mnt/disk/Download/nyu_depth_v2_labeled.mat \
-  --out results/tropical3 \
+  --out results/core_flat3 \
   --train-sizes 1,2,5,10,25,50,100,200 \
   --max-epochs 400 --eval-every 5 --lr 0.02 \
   --threshold-images 25 --convergence-images 10 \
@@ -318,9 +310,48 @@ Contrôles à support égal (mêmes options, seuls `--out`, `--sobel-support` et
   --seeds 12345,777,2024 \
   --sobel-support 3 --tropical-variant flat3 --nms-radius 1
 
-# Analyse du plan 2x2
-./build/h3_compare results/full results/sobel7 results/tropical3 results/2x2
-cp results/2x2/RAPPORT_2X2.md RAPPORT_2X2.md
+./build/h3_report results/core_flat3
+./build/h3_plot   results/core_flat3
+cp results/core_flat3/RAPPORT_H3.md RAPPORT_H3.md
+```
+
+Expériences secondaires 7×7 (mêmes options d'apprentissage ; seul le support,
+la configuration tropicale ou le dossier de sortie change) :
+
+```bash
+# Expérience secondaire : Sobel 7x7 expérimental H3 contre tropical plat 7x7 du cœur
+./build/h3_experiment \
+  --bsr-root data/BSR/BSDS500/data \
+  --nyu /mnt/disk/Download/nyu_depth_v2_labeled.mat \
+  --out results/secondary_sobel7 \
+  --train-sizes 1,2,5,10,25,50,100,200 \
+  --max-epochs 400 --eval-every 5 --lr 0.02 \
+  --threshold-images 25 --convergence-images 10 \
+  --test-curve-limit 50 --test-final-limit 0 \
+  --seed-test-limit 100 --nyu-limit 50 \
+  --seeds 12345,777,2024 \
+  --sobel-support 7 --tropical-variant flat7 --nms-radius 1
+
+# Référence du programme principal : Sobel 3x3 contre tropical plat 3x3
+./build/h3_experiment \
+  --bsr-root data/BSR/BSDS500/data \
+  --nyu /mnt/disk/Download/nyu_depth_v2_labeled.mat \
+  --out results/core_flat3 \
+  --train-sizes 1,2,5,10,25,50,100,200 \
+  --max-epochs 400 --eval-every 5 --lr 0.02 \
+  --threshold-images 25 --convergence-images 10 \
+  --test-curve-limit 50 --test-final-limit 0 \
+  --seed-test-limit 100 --nyu-limit 50 \
+  --seeds 12345,777,2024 \
+  --sobel-support 3 --tropical-variant flat3 --nms-radius 1
+
+# Sobel 3x3 contre tropical plat 7x7, pour compléter la matrice secondaire
+./build/h3_experiment ... --out results/secondary_flat7 \
+  --sobel-support 3 --tropical-variant flat7 --nms-radius 1
+
+# Analyse du plan 2x2 secondaire, avec trois dossiers de résultats distincts
+./build/h3_compare results/secondary_flat7 results/secondary_sobel7 \
+  results/core_flat3 results/secondary_2x2
 
 # Ablations NMS
 ./build/h3_experiment ... --out results/nms7 --nms-radius 3

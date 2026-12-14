@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <sstream>
+#include <stdexcept>
 
 namespace h3 {
 
@@ -12,6 +13,9 @@ const char* operatorName(Operator op) {
 }
 
 FeatureExtractor::FeatureExtractor(FeatureConfig config) : config_(std::move(config)) {
+    if (config_.op == Operator::Sobel && config_.support != 3 && config_.support != 7)
+        throw std::invalid_argument("Sobel support must be 3 or 7");
+
     int maxRadius = 0;
     for (double sigma : config_.sigmas)
         maxRadius = std::max(maxRadius, static_cast<int>(std::ceil(3.0 * sigma)));
@@ -58,8 +62,9 @@ FeatureMaps FeatureExtractor::compute(const GrayImage& gray) const {
         const GrayImage smooth = gaussianBlur(gray, sigma);
         const auto operatorStart = std::chrono::steady_clock::now();
         const GrayImage gradient = config_.op == Operator::Sobel
-            ? sobelMagnitude(smooth, operatorRadius_)
-            : tropicalGradient(smooth, config_.tropicalWeights);
+            ? (config_.support == 3 ? coreSobelMagnitude(smooth)
+                                    : sobelMagnitude7Experimental(smooth))
+            : coreTropicalGradient(smooth, config_.tropicalWeights);
         operatorSeconds_ += std::chrono::duration<double>(
             std::chrono::steady_clock::now() - operatorStart).count();
         const GrayImage mean3 = boxMean(gradient, 1);

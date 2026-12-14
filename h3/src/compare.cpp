@@ -211,6 +211,13 @@ int main(int argc, char** argv) {
         ? std::to_string(2 * nmsRadius + 1) + "x" + std::to_string(2 * nmsRadius + 1)
         : std::string("aucun");
     const std::string margin = configValue(tropical3Dir, "margin", "18");
+    const std::string sobelImpl = configValue(
+        tropical3Dir, "sobel_implementation", "h3-local (avant adaptateur coeur)");
+    const std::string tropicalImpl = configValue(
+        tropical3Dir, "tropical_implementation", "h3-local (avant adaptateur coeur)");
+    const bool coreImplementations =
+        sobelImpl.rfind("tinyimg-core", 0) == 0 &&
+        tropicalImpl.rfind("tinyimg-core", 0) == 0;
 
     std::ostringstream report;
     report << "# H3 - Plan 2x2 support x non-linearite\n\n";
@@ -220,6 +227,14 @@ int main(int argc, char** argv) {
     report << "robustesse inter-graines : F moyen/image sur les trois graines. Les\n";
     report << "cellules sont lues dans `tropical3` (support 3) et `sobel7` (support 7) ;\n";
     report << "le run `full` sert de controle de coherence.\n\n";
+    report << "Implementation : Sobel `" << sobelImpl << "`, tropical `"
+           << tropicalImpl << "`.\n";
+    if (!coreImplementations)
+        report << "\n> **Mesures historiques** : ces runs precedent l'adaptateur vers le\n"
+                  "> coeur TinyIMG. Leurs valeurs ne doivent pas etre comparees a des\n"
+                  "> runs produits par `h3::coreSobelMagnitude` /\n"
+                  "> `h3::coreTropicalGradient` sans le signaler explicitement.\n";
+    report << "\n";
 
     report << "## 1. Cellules\n\n";
     report << "| Cellule | Seuil | F_BSDS global | F moyen/image | Images |\n";

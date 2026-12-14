@@ -8,10 +8,13 @@
 #include <string>
 #include <vector>
 
+#include "h3/CoreOperators.hpp"
 #include "h3/Filters.hpp"
 #include "h3/LogisticRegression.hpp"
 #include "h3/Metrics.hpp"
 #include "h3/Types.hpp"
+#include "include/method/sobel.h"
+#include "include/method/tropical.h"
 
 namespace {
 
@@ -119,48 +122,87 @@ void testOperators() {
     const int width = 24, height = 16, boundary = 12;
     const h3::GrayImage image = stepImage(width, height, boundary);
 
-    const h3::GrayImage sobel3 = h3::sobelMagnitude(image, 1);
+    // Sobel 3x3 : operateur du coeur TinyIMG.
+    const h3::GrayImage sobel3 = h3::coreSobelMagnitude(image);
     expectNear(sobel3.at(11, 8), 0.5, 1e-5, "Sobel 3x3 : echelon unitaire -> 0,5");
     expectNear(sobel3.at(5, 8), 0.0, 1e-6, "Sobel 3x3 nul loin du contour");
 
-    const h3::GrayImage sobel7 = h3::sobelMagnitude(image, 3);
+    // Sobel 7x7 : variante experimentale H3, absente du coeur.
+    const h3::GrayImage sobel7 = h3::sobelMagnitude7Experimental(image);
     expectNear(sobel7.at(11, 8), 0.5, 1e-5, "Sobel 7x7 : meme normalisation");
     expectNear(sobel7.at(5, 8), 0.0, 1e-6, "Sobel 7x7 nul loin du contour");
 
-    const h3::GrayImage tropical = h3::tropicalGradient(image, h3::flat7x7Weights());
+    const h3::GrayImage tropical = h3::coreTropicalGradient(image, h3::flat7x7Weights());
     expectNear(tropical.at(11, 8), 1.0, 1e-5,
                "tropical plat 7x7 : fenetre a cheval -> amplitude 1");
     expectNear(tropical.at(4, 8), 0.0, 1e-5,
                "tropical plat 7x7 : fenetre uniforme -> 0");
 
-    const h3::GrayImage flat3 = h3::tropicalGradient(image, h3::flat3x3Weights());
+    const h3::GrayImage flat3 = h3::coreTropicalGradient(image, h3::flat3x3Weights());
     expectNear(flat3.at(11, 8), 1.0, 1e-5, "tropical plat 3x3 : amplitude 1");
+    // Le coeur calcule toujours la fenetre 7x7 (rayon 3) : meme avec des
+    // poids plats 3x3, le bord de 3 pixels reste nul.
+    expectNear(flat3.at(2, 8), 0.0, 0.0, "tropical plat 3x3 : bord de 3 px du coeur");
+}
 
-    // La version separable doit reproduire exactement la boucle 2-D, y compris
-    // pour les poids non uniformes.
-    h3::GrayImage noise(19, 15, 0.0f);
-    for (int y = 0; y < noise.height; ++y)
-        for (int x = 0; x < noise.width; ++x)
-            noise.at(x, y) = static_cast<float>((x * 37 + y * 101) % 251) / 250.0f;
+// Compare l'adaptateur H3 aux fonctions du coeur TinyIMG sur des images
+// synthetiques, avec une tolerance de conversion double -> float.
+void testCoreAdapter() {
+    h3::GrayImage image(23, 17, 0.0f);
+    for (int y = 0; y < image.height; ++y)
+        for (int x = 0; x < image.width; ++x)
+            image.at(x, y) = static_cast<float>((x * 37 + y * 101) % 251) / 250.0f;
+
+    const FloatImage coreInput = h3::toCoreImage(image);
+    const h3::GrayImage roundTrip = h3::fromCoreImage(coreInput);
+    for (int y = 0; y < image.height; ++y)
+        for (int x = 0; x < image.width; ++x)
+            expectNear(roundTrip.at(x, y), image.at(x, y), 0.0,
+                       "conversion H3 -> coeur -> H3 exacte");
+
+    const h3::GrayImage sobel = h3::coreSobelMagnitude(image);
+    const FloatImage sobelReference = Sobel::magnitude(coreInput);
+    for (int y = 0; y < image.height; ++y)
+        for (int x = 0; x < image.width; ++x)
+            expectNear(sobel.at(x, y), sobelReference.at(x, y), 1e-6,
+                       "adaptateur Sobel = Sobel::magnitude");
+
+    const h3::GrayImage direction = h3::coreSobelDirection(image);
+    const FloatImage directionReference = Sobel::direction(coreInput);
+    for (int y = 0; y < image.height; ++y)
+        for (int x = 0; x < image.width; ++x)
+            expectNear(direction.at(x, y), directionReference.at(x, y), 1e-6,
+                       "adaptateur direction = Sobel::direction");
+
+    expect(h3::flat3x3Weights() == Tropical::flat3x3(),
+           "poids plat 3x3 identiques a Tropical::flat3x3()");
+
     for (const h3::TropicalWeights& weights :
-         {h3::flat7x7Weights(), h3::flat3x3Weights(), h3::weighted7x7Weights()}) {
-        const h3::GrayImage fast = h3::tropicalGradient(noise, weights);
-        int radius = 3;
-        while (radius > 0 && weights[static_cast<std::size_t>(radius)] <= -1e9) --radius;
-        for (int y = radius; y < noise.height - radius; ++y) {
-            for (int x = radius; x < noise.width - radius; ++x) {
-                float dilation = -1e18f, erosion = 1e18f;
-                for (int dy = -radius; dy <= radius; ++dy) {
-                    for (int dx = -radius; dx <= radius; ++dx) {
+         {h3::flat3x3Weights(), h3::flat7x7Weights(), h3::weighted7x7Weights()}) {
+        const h3::GrayImage adapted = h3::coreTropicalGradient(image, weights);
+        const FloatImage reference = Tropical::gradient(coreInput, weights);
+        for (int y = 0; y < image.height; ++y)
+            for (int x = 0; x < image.width; ++x)
+                expectNear(adapted.at(x, y), reference.at(x, y), 1e-5,
+                           "adaptateur tropical = Tropical::gradient");
+
+        // Reference 2-D independante, sur la zone interieure du coeur (rayon 3).
+        const int r = 3;
+        for (int y = r; y < image.height - r; ++y) {
+            for (int x = r; x < image.width - r; ++x) {
+                double dilation = -1e18, erosion = 1e18;
+                for (int dy = -r; dy <= r; ++dy) {
+                    for (int dx = -r; dx <= r; ++dx) {
                         const double b = weights[static_cast<std::size_t>(std::abs(dx))]
                                        + weights[static_cast<std::size_t>(std::abs(dy))];
                         if (b <= -1e9) continue;
-                        dilation = std::max(dilation, static_cast<float>(noise.at(x + dx, y + dy) + b));
-                        erosion = std::min(erosion, static_cast<float>(noise.at(x + dx, y + dy) - b));
+                        const double v = image.at(x + dx, y + dy);
+                        dilation = std::max(dilation, v + b);
+                        erosion = std::min(erosion, v - b);
                     }
                 }
-                expectNear(fast.at(x, y), dilation - erosion, 1e-4,
-                           "tropical separable = reference 2-D");
+                expectNear(adapted.at(x, y), dilation - erosion, 1e-4,
+                           "tropical du coeur = reference 2-D");
             }
         }
     }
@@ -211,6 +253,7 @@ int main() {
     testBsdsAggregation();
     testSampleMetrics();
     testOperators();
+    testCoreAdapter();
     testLogistic();
 
     if (failures != 0) {

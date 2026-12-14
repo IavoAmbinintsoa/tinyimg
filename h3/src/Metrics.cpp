@@ -8,6 +8,7 @@
 #include <queue>
 #include <vector>
 
+#include "h3/CoreOperators.hpp"
 #include "h3/Filters.hpp"
 
 namespace h3 {
@@ -260,14 +261,16 @@ BoundaryMap thresholdProbability(const GrayImage& probability, double threshold)
 GrayImage nonMaximumSuppression(const GrayImage& probability, const GrayImage& gray,
                                 double sigma, int radius) {
     const GrayImage smooth = gaussianBlur(gray, sigma);
-    GrayImage gx, gy;
-    sobelComponents(smooth, std::max(1, radius), gx, gy);
+    // NMS 3x3 (reference) : direction du Sobel du coeur TinyIMG.
+    // NMS 7x7 (ablation experimentale H3) : variante 7x7 locale.
+    const GrayImage direction = radius <= 1
+        ? coreSobelDirection(smooth)
+        : experimentalSobelDirection(smooth, radius);
     GrayImage result(probability.width, probability.height, 0.0f);
 
     for (int y = 1; y < probability.height - 1; ++y) {
         for (int x = 1; x < probability.width - 1; ++x) {
-            double angle = std::atan2(static_cast<double>(gy.at(x, y)),
-                                      static_cast<double>(gx.at(x, y))) * 180.0 / M_PI;
+            double angle = static_cast<double>(direction.at(x, y)) * 180.0 / M_PI;
             if (angle < 0.0) angle += 180.0;
             int dx = 1, dy = 0;
             if (angle >= 22.5 && angle < 67.5) { dx = 1; dy = 1; }
