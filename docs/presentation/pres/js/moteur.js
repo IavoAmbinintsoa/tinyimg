@@ -21,16 +21,19 @@ const txt = h => h
 function view(i, st) {
   ST = st;
   const s = SL[i];
-  const stBadge = s.star ? '<span class="star" title="Diapo ★ (passe en annexe si le temps manque)">★</span>' : '';
-  return `<div class="sl${i !== LAST ? ' new' : ''}">${s.ti ? '' : `<div class="part">${s.p}${s.a ? '' : ' — ' + ORA[s.p]}</div><h1>${s.t}${stBadge}${s.g ? TAG(s.g) : ''}</h1>`}<div class="body">${s.h()}</div></div>`;
+  const nw = i !== LAST ? ' new' : '';
+  if (s.tr) return TRANS(s, nw);
+  const hd = s.ti ? '' : `<div class="hd"><span>${s.p}</span><span class="who">${s.a ? 'Annexe' : ORA[s.p]}</span></div><h1><span>${s.t}</span>${s.g ? TAG(s.g) : ''}</h1><div class="rule"></div>`;
+  return `<div class="sl${nw}">${hd}<div class="body">${s.h()}</div></div>`;
 }
 
 function foot() {
   const s = SL[CUR], n = s.n || 0, pos = CUR + (n ? ST / n : 0);
   let a = 0;
   const dots = n > 0 ? `<div class="sdots">${Array.from({ length: n + 1 }, (_, k) => `<i class="${k === ST ? 'on' : k < ST ? 'done' : ''}"></i>`).join('')}</div>` : '';
+  $('foot').className = s.tr ? 'dk' : '';
   $('foot').innerHTML = `
-    <button class="fbtn" id="b-toc" title="Plan (M)">☰ Plan</button>
+    <button class="fbtn" id="b-toc" title="Plan (M)">Plan</button>
     <span>${s.a ? 'Annexe' : ORA[s.p]}</span>
     <div class="bar">${PARTS.map(p => {
       const len = SL.filter(x => !x.a && x.p === p).length;
@@ -50,10 +53,10 @@ function foot() {
 function buildToc() {
   const groups = [...new Set(SL.map(s => s.p))];
   $('toc').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center">
-    <h2 style="font:400 34px Georgia,serif;color:#1b2a49">Plan (${SL.length} diapositives)</h2>
+    <h2 style="font:400 34px Georgia,serif;color:#161616">Plan (${SL.length} diapositives)</h2>
     <button class="fbtn" id="toc-close" style="font-size:18px;padding:8px 18px">✕ Fermer (M)</button>
   </div>
-  <div class="toc-grid">${groups.map(g => `<div class="toc-sec"><h3>${g}</h3>${SL.map((s, idx) => s.p === g ? `<button class="toc-item ${idx === CUR ? 'cur' : ''}" data-i="${idx}">${s.a ? 'A' + (idx + 1 - MAIN) : idx + 1}. ${txt(s.t)}${s.star ? ' ★' : ''}</button>` : '').join('')}</div>`).join('')}</div>`;
+  <div class="toc-grid">${groups.map(g => `<div class="toc-sec"><h3>${g}</h3>${SL.map((s, idx) => s.p === g ? `<button class="toc-item ${idx === CUR ? 'cur' : ''}" data-i="${idx}">${s.a ? 'A' + (idx + 1 - MAIN) : idx + 1}. ${txt(s.t)}</button>` : '').join('')}</div>`).join('')}</div>`;
   $('toc-close').onclick = e => { e.stopPropagation(); toggleToc(false); };
   $('toc').querySelectorAll('.toc-item').forEach(b => {
     b.onclick = e => { e.stopPropagation(); toggleToc(false); go(+b.dataset.i, 0); };
@@ -75,6 +78,7 @@ function notes() {
 }
 
 function render() {
+  stopAnims();
   $('app').innerHTML = view(CUR, ST);
   LAST = CUR;
   post($('app'));
@@ -120,5 +124,6 @@ addEventListener('beforeprint', () => {
 });
 addEventListener('afterprint', () => { $('prt').innerHTML = ''; });
 
+if (/static/.test(location.search)) document.documentElement.classList.add('static');
 fit();
 fromHash();

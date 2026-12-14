@@ -11,16 +11,26 @@ const TR_D = TR_J.map((r, y) => r.map((_, x) => (y >= 1 && y <= 3 && x >= 1 && x
   console.assert(d2 === TR_D[2][2], 'séparabilité 5x5');
 }
 
-const HD = 'style="background:#eef2f7;color:#7a1f2b"';
+const HD = 'style="background:#efefec;color:#7a1f2b"';
 const OUT = (a, b, f, n) => {
   const cur = n - 1, ci = Math.floor(cur / b.length), cj = cur % b.length;
   return `<table class="g"><tr><td ${HD}></td>${b.map((y, j) => `<td class="${n > 0 && j === cj ? 'w2' : ''}" ${HD}>${y}</td>`).join('')}</tr>${a.map((x, i) => `<tr><td class="${n > 0 && i === ci ? 'w2' : ''}" ${HD}>${x}</td>${b.map((y, j) => {
     const k = i * b.length + j;
-    return `<td class="${k === cur ? 'w' : ''}" style="background:${k < n ? '#dbeafe' : '#fff'}">${k < n ? f(x, y) : ''}</td>`;
+    return `<td class="${k === cur ? 'w' : ''}" style="background:${k < n ? '#d9e3ef' : '#fff'}">${k < n ? f(x, y) : ''}</td>`;
   }).join('')}</tr>`).join('')}</table>`;
 };
 
 SL.push(
+// Transition H2
+{
+  p: H2, t: 'Coût de calcul', tr: 1, k: 'Partie 3 sur 5 · Hypothèse H2', num: '3',
+  q: 'Sans aucune multiplication, le gradient tropical est-il moins coûteux à calculer que Sobel ?',
+  c: 'Critère : nombre d’opérations, puis <b>temps mesuré en C++</b>, rapport temps tropical / temps Sobel &lt; 1.',
+  w: 'Présenté par Iavonirina A. Ramandiamanana',
+  note: 'Annoncer H2 : on compte les opérations, puis on chronomètre.',
+  h: () => ''
+},
+
 // 13. H2 : Pseudo-code mathématique générique (pourquoi k² et k²-1)
 {
   p: H2, t: T`Méthodes génériques : pourquoi ${K('k^2')} et ${K('k^2 - 1')} ?`, g: 'Démontré', n: 3,
@@ -110,7 +120,7 @@ SL.push(
   h: () => `<div class="cols2">
     <div style="display:flex;flex-direction:column;gap:14px">
       <p>${K(T`\Theta(Nk^2) \;\longrightarrow\; \Theta(Nk)`)} pour les deux</p>
-      ${BARS([9, 12, 21, 53], { W: 720, H: 250, max: 60, c: ['#f0a860', '#1f5fa8', '#d9730d', '#9a3412'], l: ['Plat 3×3', 'Sobel sép.', 'Pond. 3×3', 'Pond. 7×7'] })}
+      ${BARS([9, 12, 21, 53], { W: 720, H: 250, max: 60, c: ['#e8a27c', '#1d4e89', '#c2410c', '#7c2d12'], l: ['Plat 3×3', 'Sobel sép.', 'Pond. 3×3', 'Pond. 7×7'], an: ST === 0 })}
       <p class="sm">Le décompte ne désigne pas de vainqueur.</p>
     </div>
     <div class="box" style="display:flex;flex-direction:column;gap:22px;padding:30px">
@@ -130,7 +140,7 @@ SL.push(
     const k = ['-O2', '-O3', '-O3 -march=native'][ST], v = RES.h2[k], n = ['Générique pondéré', 'Direct plat', 'Séparable plat'];
     return `<p class="sm">i5-6300HQ · L3 6 Mo · g++ 15.3 · 3 images · 60 mesures (médiane ± MAD)</p>
     <p style="font-size:38px">Compilation : <b class="o">${k}</b> <span class="sm">(clic : flag suivant)</span></p>
-    ${INT(v.map((r, i) => ({ l: n[i], lo: r[0], hi: r[1], m: (r[0] + r[1]) / 2, c: r[1] < 1 ? '#2e6b4f' : '#d9730d' })), { W: 1550, L: 360, min: .5, max: 2.8, ref: 1, d: 2, ticks: [.5, 1, 1.5, 2, 2.5] })}
+    ${INT(v.map((r, i) => ({ l: n[i], lo: r[0], hi: r[1], m: (r[0] + r[1]) / 2, c: r[1] < 1 ? '#2e6b4f' : '#c2410c' })), { W: 1550, L: 360, min: .5, max: 2.8, ref: 1, d: 2, ticks: [.5, 1, 1.5, 2, 2.5], an: true })}
     <p class="sm">Sous 1 : tropical plus rapide · le classement change avec la compilation.</p>`;
   }
 },
@@ -143,13 +153,13 @@ SL.push(
     <div style="display:flex;flex-direction:column;gap:24px">
       <table class="t">
         <tr><th>Fenêtre</th><th>Prévu</th><th>Mesuré</th></tr>
-        <tr><td>${K('3\\times 3')}</td><td>${K('1{,}5\\text{ à }1{,}9')}</td><td class="r"><b>${K('0{,}09\\text{ à }1{,}02')}</b></td></tr>
-        <tr><td>${K('7\\times 7')} pondéré</td><td>${K('3{,}7')}</td><td class="o"><b>${K('1{,}4\\text{ à }2{,}1')}</b></td></tr>
+        <tr><td>${K('3\\times 3')}</td><td>${K('1{,}5\\text{ \\`a }1{,}9')}</td><td class="r"><b>${K('0{,}09\\text{ \\`a }1{,}02')}</b></td></tr>
+        <tr><td>${K('7\\times 7')} pondéré</td><td>${K('3{,}7')}</td><td class="o"><b>${K('1{,}4\\text{ \\`a }2{,}1')}</b></td></tr>
       </table>
       ${S(1, `<div class="box"><p class="sm">${TAG('Hypothèse')} vectorisation, mémoire (8,6 Mo &gt; 6 Mo L3, non mesuré)</p></div>`)}
     </div>
-    <div style="text-align:center">
-      ${S(2, `<div class="stamp no">Non confirmée</div><p style="margin-top:22px">Pondéré ${K('7\\times 7')} : <b>8 à 23×</b> Sobel direct ${K('3\\times 3')}</p>`)}
+    <div>
+      ${S(2, VERDICT('H2 non confirmée', 'no', `Pondéré ${K('7\\times 7')} : <b>8 à 23 fois</b> le temps de Sobel direct ${K('3\\times 3')}`))}
     </div>
   </div>`
 }

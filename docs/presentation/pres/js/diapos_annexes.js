@@ -15,7 +15,7 @@ SL.push(
 
 { p: A, a: 1, t: T`A4 · Image par image (${K('H_1')})`, g: 'Mesuré', n: 0,
   note: 'Victoires, égalités et défaites contre Sobel sur les 100 images de test de H1. Figure 4 : exemple où Sobel gagne (0,928 vs 0,921).',
-  h: () => `${RES.pk.map(r => `<p class="sm">${r[0]}</p><div class="stk">${[['#d9730d', r[1]], ['#94a3b8', r[2]], ['#1f5fa8', r[3]]].map(x => `<div style="width:${x[1] * 9}px;background:${x[0]}">${x[1]}</div>`).join('')}</div>`).join('')}
+  h: () => `${RES.pk.map(r => `<p class="sm">${r[0]}</p><div class="stk">${[['#c2410c', r[1]], ['#9b9b96', r[2]], ['#1d4e89', r[3]]].map(x => `<div style="width:${x[1] * 9}px;background:${x[0]}">${x[1]}</div>`).join('')}</div>`).join('')}
   <p class="sm">Figure 4 : Sobel ${K('0{,}928')} contre ${K('0{,}921')}</p>` },
 
 { p: A, a: 1, t: T`A5 · Lignes fines (${K('H_3')})`, g: 'Démontré', n: 1,

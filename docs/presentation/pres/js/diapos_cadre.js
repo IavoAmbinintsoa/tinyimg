@@ -1,29 +1,68 @@
 const C = 'Cadre commun';
-const cv = e => `<canvas class="cv" data-e="${e}" style="width:450px;height:560px;border:2px solid #d7dfec;border-radius:12px"></canvas>`;
 const A7 = [0, 1, 2, 3, 4, 5, 6];
 
 SL.push(
 // 1. Titre
 {
-  p: C, t: 'Titre', ti: 1, n: 1,
-  note: 'Soutenance de 10 à 13 minutes : détecter des contours en remplaçant Sobel par l’algèbre tropicale. À droite, l’image devient sa carte de contours.',
+  p: C, t: 'Titre', ti: 1, n: 0,
+  note: 'Présenter le sujet et l’équipe. À droite : une ligne balaie l’image et la remplace par ses contours, calculés en direct avec max − min sur 3×3.',
   h: () => `<div class="tt">
     <div>
-      <div class="part">Licence 3 MI · 10–13 min · 14 décembre 2026</div>
-      <div class="big">Détection de contours<br>par l’algèbre tropicale</div>
-      <p class="au">Ronhy F. Rakotondrafara (${K('H_1')})<br>Iavonirina A. Ramandiamanana (${K('H_2')})<br>Mbolamamy S. Randriamihoatra (${K('H_3')})</p>
+      <div class="lbl">Licence 3 MI · Projet d’analyse numérique · 14 décembre 2026</div>
+      <div class="big"><span class="ln2"><span>Détection de contours</span></span><span class="ln2"><span>par l’algèbre tropicale</span></span></div>
+      <p class="lead" style="color:#5a5a55;max-width:900px;animation:rise .8s .4s var(--ease) both">Peut-on remplacer le filtre de Sobel par un gradient <i>max-plus</i> ?</p>
+      <p class="au" style="margin-top:46px;animation:fadein .8s .7s both"><b>Ronhy F. Rakotondrafara</b> · ${K('H_1')} précision<br><b>Iavonirina A. Ramandiamanana</b> · ${K('H_2')} coût de calcul<br><b>Mbolamamy S. Randriamihoatra</b> · ${K('H_3')} apprentissage</p>
     </div>
-    ${cv(ST >= 1 ? 1 : 0)}
+    <div style="animation:fadein 1s .3s both">
+      <canvas class="scan" style="width:100%;aspect-ratio:1;border:1px solid #d4d4d0"></canvas>
+      <p class="xs" style="margin-top:12px;font-family:var(--sans)">Image synthétique → contours par ${K('\\max - \\min')} sur ${K('3\\times 3')}, calculés en direct</p>
+    </div>
   </div>`
 },
 
-// 2. La question
+// 2. Contexte : pourquoi, la référence, l'idée
 {
-  p: C, t: 'La question', n: 3,
-  note: 'Une seule question : remplacer somme et produit par max et plus améliore-t-il les contours ? Trois angles : précision, coût de calcul, apprentissage. Tout est codé en C++.',
-  h: () => `<p style="font-size:38px">Remplacer ${K(T`(\Sigma, \times)`)} par ${K(T`(\max, +)`)} : de meilleurs contours ?</p>
+  p: C, t: 'Contexte : Sobel, la référence, et notre idée', n: 3,
+  note: 'Les contours résument une image. La méthode de référence depuis 1968 est Sobel : une somme de produits. Notre idée : remplacer la somme par max et le produit par +, c’est l’algèbre tropicale. Toute l’étude compare ce gradient tropical à Sobel.',
+  h: () => `<div class="cols2n">
+    <div style="display:flex;flex-direction:column;gap:30px">
+      <p class="lead">Un contour sépare deux régions : c’est l’information la plus <i>compacte</i> d’une image.</p>
+      <p class="sm">Première étape de la segmentation, de la reconnaissance d’objets, de l’imagerie médicale, de la vision des robots.</p>
+      ${S(1, '<div class="box b"><p><b class="b">La référence : le filtre de Sobel</b> (Sobel et Feldman, 1968). Simple, rapide, présent dans toutes les bibliothèques. <b>C’est contre lui que nous comparons tout.</b></p></div>')}
+    </div>
+    <div style="display:flex;flex-direction:column;gap:26px">
+      ${S(1, `<div><div class="lbl b">Sobel · somme de produits</div><div class="eq b" style="text-align:left">${K(T`g(x)=\sum_{y} K(y)\times I(x-y)`)}</div></div>`)}
+      ${S(2, `<div><div class="lbl o">Tropical · max de sommes</div><div class="eq o" style="text-align:left">${K(T`\delta(x)=\max_{y}\,\big[\,b(y) + I(x-y)\,\big]`)}</div></div>`)}
+      ${S(2, `<p style="font-size:40px;text-align:center">${K(T`\textstyle\sum \;\longrightarrow\; \max \qquad \times \;\longrightarrow\; +`)}</p>`)}
+      ${S(3, '<p class="sm">« Tropical » : en hommage au mathématicien brésilien Imre Simon. Rien à voir avec la météo.</p>')}
+    </div>
+  </div>`
+},
+
+// 3. La question et les trois hypothèses
+{
+  p: C, t: 'Une question, trois hypothèses', n: 3,
+  note: 'Une seule question : remplacer Sobel par le gradient tropical, est-ce mieux ? Trois angles, chacun comparé à Sobel : précision (H1), coût (H2), apprentissage (H3). Tout est codé par nous en C++.',
+  h: () => `<p class="lead">Remplacer ${K(T`(\Sigma, \times)`)} par ${K(T`(\max, +)`)} donne-t-il un meilleur détecteur <b>que Sobel</b> ?</p>
   ${CARDS(false)}
-  <p class="sm">Algorithmes écrits par nous en C++</p>`
+  <p class="sm">Chaque hypothèse est testée <b style="color:#161616">face à Sobel</b>, avec des algorithmes écrits par nous en C++.</p>`
+},
+
+// 4. Plan
+{
+  p: C, t: 'Plan de la soutenance', n: 0,
+  note: 'Annoncer le plan : d’abord le cadre commun (les briques partagées), puis chaque hypothèse par son auteur, enfin le bilan.',
+  h: () => AGENDA()
+},
+
+// 5. Transition : cadre commun
+{
+  p: C, t: 'Cadre commun', tr: 1, k: 'Partie 1 sur 5', num: '1',
+  q: 'Quelles briques les trois hypothèses partagent-elles ?',
+  c: 'Contour et fenêtre · <b>Sobel</b> · algèbre <b>max-plus</b> · chaîne de traitement · mesure de qualité',
+  w: 'Présenté par l’équipe',
+  note: 'On pose les outils communs avant d’attaquer les hypothèses.',
+  h: () => ''
 },
 
 // 3. Contour, fenêtre et Sobel
@@ -40,7 +79,7 @@ SL.push(
           ${S(1, `<p class="sm" style="margin-top:14px">Zoom sur le bord : matrice ${K('10 \\to 90')}</p>`)}
           ${S(2, '<p class="sm r" style="margin-top:10px">Contour tracé</p>')}
         </div>
-        <div style="display:flex;justify-content:center">${ST === 0 ? cv(2) : GRID(P.A, (i, j) => (j >= 1 ? 'c' : '') + (ST >= 2 && j === 1 ? ' k' : ''))}</div>
+        <div style="display:flex;justify-content:center">${ST === 0 ? '<canvas class="cs" data-s="4" style="width:500px;height:500px;border:1px solid #d4d4d0"></canvas>' : GRID(P.A, (i, j) => (j >= 1 ? 'c' : '') + (ST >= 2 && j === 1 ? ' k' : ''))}</div>
       </div>`;
     }
     if (ST === 3) {
@@ -75,7 +114,7 @@ SL.push(
     const f = x => x === -Infinity ? '-\\infty' : x === Infinity ? '+\\infty' : `${x}`;
     return `<div class="eq" style="font-size:30px">${K(T`(+,\times)\to(\max,+)\quad\Rightarrow\quad \delta_b=\max_y[\,I(x-y)+b(y)\,]\quad;\quad \varepsilon_c=\min_y[\,I(x+y)-c(y)\,]\quad;\quad \mathrm{TG}=\delta_b-\varepsilon_c`)}</div>
     <div class="cols2w">
-      ${CODE(DIL, ST === 0 ? [0] : ST <= 9 ? [5, 6, 7] : [8])}
+      ${CODE(DIL, ST === 0 ? [0] : ST <= 9 ? [5, 6, 7] : [8], {}, { cap: 'Algorithme 1 · gradient tropical en un pixel' })}
       <div style="display:flex;flex-direction:column;align-items:center;gap:18px">
         ${GRID(P.A, (i, j) => ST >= 1 && ST <= 9 && i === Math.floor(q / 3) && j === q % 3 ? 'c' : '')}
         <p class="o" style="font-size:36px">${K(T`\delta = ${f(d)},\qquad \varepsilon = ${f(e)}`)}</p>
@@ -92,15 +131,15 @@ SL.push(
   h: () => {
     const dc = [], ec = [], l = [];
     for (let y = -3; y <= 3; y++) { dc.push(SIG[3 - y] + UW[Math.abs(y)]); ec.push(SIG[3 + y] - UW[Math.abs(y)]); l.push(y); }
-    const mx = Math.max(...dc), mn = Math.min(...ec), col = (a, v) => a.map(x => x === v ? '#d9730d' : '#cbd5e1');
+    const mx = Math.max(...dc), mn = Math.min(...ec), col = (a, v) => a.map(x => x === v ? '#c2410c' : '#cfcfcc');
     return `<div style="display:flex;justify-content:space-between;align-items:center">
       <span>${K(T`b(y_1,y_2)=u(|y_1|)+u(|y_2|),\ u(0)=0,\ u\le 0`)}</span>
       <span class="sm">${K('3\\times 3')} plat : ${K('u(t)=-\\infty')} dès ${K('t=2')}</span>
     </div>
     <div style="display:flex;justify-content:center">${GRID([SIG], (i, j) => j === 3 ? 'c' : '', 'mg')}</div>
     <div class="cols2">
-      ${S(1, BARS(dc, { W: 760, H: 185, max: 100, c: col(dc, mx), l }))}
-      ${S(2, BARS(ec, { W: 760, H: 185, max: 100, c: col(ec, mn), l }))}
+      ${S(1, BARS(dc, { W: 760, H: 185, max: 100, c: col(dc, mx), l, an: ST === 1 }))}
+      ${S(2, BARS(ec, { W: 760, H: 185, max: 100, c: col(ec, mn), l, an: ST === 2 }))}
     </div>
     ${S(3, `<div class="eq o">${K(T`\mathrm{TG} = ${mx} - ${mn} = ${mx - mn}`)} <span class="sm">(plat : ${K('80')})</span></div>`)}`;
   }
@@ -109,15 +148,15 @@ SL.push(
 // 6. Chaîne commune et amincissement
 {
   p: C, t: 'Chaîne commune et amincissement', n: 5,
-  note: 'Seul l’opérateur de gradient change. Le NMS utilise la direction de Sobel pour les deux méthodes : on compare donc uniquement la force du contour.',
+  note: 'Pour une comparaison honnête avec Sobel, seul l’opérateur de gradient change. Le NMS utilise la direction de Sobel pour les deux méthodes : on compare donc uniquement la force du contour.',
   h: () => {
     const CH = (c, k) => `<div class="chain">${['Gris', `Flou ${K('G_\\sigma')}`, k, 'Amincissement (dir. Sobel)', 'Seuil'].map((t, i) => `<div class="bx ${i === 2 ? c : ''}" style="font-size:23px;padding:12px 18px">${t}</div>`).join('<span class="ar">→</span>')}</div>`;
     const k = thin(PROF), i = ST - 1;
     return `<div>${CH('b', 'Sobel')}<div style="height:12px"></div>${CH('o', 'Tropical')}</div>
     <div class="cols2w">
-      ${CODE(THIN, ST === 0 ? [0, 1, 2, 3, 4] : k[i] ? [6, 7] : [6])}
+      ${CODE(THIN, ST === 0 ? [0, 1, 2, 3, 4] : k[i] ? [6, 7] : [6], {}, { cap: 'Algorithme 2 · amincissement (NMS)' })}
       <div>
-        ${BARS(PROF, { W: 680, H: 155, max: 45, c: PROF.map(() => '#1f5fa8'), hl: ST >= 1 ? i : -1 })}
+        ${BARS(PROF, { W: 680, H: 155, max: 45, c: PROF.map(() => '#1d4e89'), hl: ST >= 1 ? i : -1, an: ST === 0 })}
         ${BARS(k.map((v, j) => j < ST ? v : null), { W: 680, H: 155, max: 45, c: k.map(() => '#2e6b4f') })}
       </div>
     </div>`;
@@ -135,11 +174,11 @@ SL.push(
     const Pr = tp.length / D.length, Rc = (V.length - fn.length) / V.length;
     const cell = (r, c) => {
       const p = [r, c], iv = has(V, p), id = has(D, p);
-      let bg = ST >= 1 && iv ? '#e2e8f0' : '#fff', t = '';
-      if (ST >= 4 && has(fn, p)) bg = '#e9d5ff';
+      let bg = ST >= 1 && iv ? '#e6e6e3' : '#fff', t = '';
+      if (ST >= 4 && has(fn, p)) bg = '#f1e2b8';
       if (ST >= 2 && id) t = '●';
-      const col = ST >= 3 && id ? (has(tp, p) ? '#2e6b4f' : '#b91c1c') : '#1b2a49';
-      return `<td style="width:74px;height:74px;border:2px solid #e2e8f0;background:${bg};color:${col};text-align:center;font-size:38px;font-weight:700">${t}</td>`;
+      const col = ST >= 3 && id ? (has(tp, p) ? '#2e6b4f' : '#9b1c1c') : '#161616';
+      return `<td style="width:74px;height:74px;border:2px solid #e6e6e3;background:${bg};color:${col};text-align:center;font-size:38px;font-weight:700">${t}</td>`;
     };
     return `<div class="cols2n">
       <div style="display:flex;justify-content:center"><table style="border-collapse:collapse">${A7.concat(7).map(r => `<tr>${A7.concat(7).map(c => cell(r, c)).join('')}</tr>`).join('')}</table></div>
@@ -147,7 +186,7 @@ SL.push(
         ${S(1, `<p>Gris : vrai contour (${K('V')})</p>`)}
         ${S(2, `<p>● : détecté (${K('D')})</p>`)}
         ${S(3, `<p><b class="g">${K(`\\mathrm{TP} = ${tp.length}`)}</b> · <b class="r">${K(`\\mathrm{FP} = ${D.length - tp.length}`)}</b> (tolérance ${K('\\tau')})</p>`)}
-        ${S(4, `<p><b style="color:#6b21a8">${K(`\\mathrm{FN} = ${fn.length}`)}</b> manqués</p>`)}
+        ${S(4, `<p><b style="color:#8a5a00">${K(`\\mathrm{FN} = ${fn.length}`)}</b> manqués</p>`)}
         ${S(5, `<div class="eq">${K(T`P=\tfrac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FP}},\ R=\tfrac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FN}},\ F=\tfrac{2PR}{P+R} = ${fr(2 * Pr * Rc / (Pr + Rc), 2)}`)}</div>`)}
       </div>
     </div>`;

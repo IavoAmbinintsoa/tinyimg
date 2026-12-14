@@ -1,6 +1,16 @@
 const H3 = 'H3 · Apprentissage';
 
 SL.push(
+// Transition H3
+{
+  p: H3, t: 'Apprentissage', tr: 1, k: 'Partie 4 sur 5 · Hypothèse H3', num: '4',
+  q: 'Dans un détecteur appris sur photos réelles, le gradient tropical fait-il mieux que Sobel ?',
+  c: 'Critère : même chaîne apprise (régression logistique) sur <b>BSDS500</b>, seul l’opérateur change ; ΔF et son intervalle de confiance.',
+  w: 'Présenté par Mbolamamy S. Randriamihoatra',
+  note: 'Annoncer H3 : on passe aux images naturelles et à un détecteur appris.',
+  h: () => ''
+},
+
 // 19. La question et trois patchs (TG0 = 80)
 {
   p: H3, t: T`La question et trois patchs (${K('\\mathrm{TG}_0 = 80')})`, g: 'Démontré', n: 3,
@@ -42,13 +52,13 @@ SL.push(
     <div style="display:flex;flex-direction:column;gap:16px">
       <p><b>500</b> images (${K('200\\ /\\ 100\\ /\\ 200')}) · ${K('\\ge 3')} annotations = positif</p>
       <p class="sm"><b>21</b> variables (${K('6 \\times 3')} échelles + ${K('3')}) · rég. log. ${K('L_2')} · Adam (400 ép.)</p>
-      ${S(1, `<div><svg width="620" height="230" viewBox="0 0 620 230"><rect x="8" y="8" width="604" height="214" fill="#fafbfe" stroke="#cbd5e1" rx="8"/><line x1="20" x2="600" y1="195" y2="195" stroke="#94a3b8"/><polyline fill="none" stroke="#2e6b4f" stroke-width="6" points="${Array.from({ length: 35 }, (_, k) => { const x = -5 + k * 0.3; return `${310 + x * 52},${195 - 160 / (1 + Math.exp(-x))}`; }).join(' ')}"/></svg><p class="xs">schéma : ${K('p(y=1|z)=\\sigma(b+w^\\top z)')} · seuil sur 25 val.</p></div>`)}
+      ${S(1, `<div><svg width="620" height="230" viewBox="0 0 620 230"><rect x="8" y="8" width="604" height="214" fill="#fafaf9" stroke="#cfcfcc" rx="8"/><line x1="20" x2="600" y1="195" y2="195" stroke="#9b9b96"/><polyline fill="none" stroke="#2e6b4f" stroke-width="6" points="${Array.from({ length: 35 }, (_, k) => { const x = -5 + k * 0.3; return `${310 + x * 52},${195 - 160 / (1 + Math.exp(-x))}`; }).join(' ')}"/></svg><p class="xs">schéma : ${K('p(y=1|z)=\\sigma(b+w^\\top z)')} · seuil sur 25 val.</p></div>`)}
     </div>
     <div style="display:flex;flex-direction:column;gap:16px;align-items:center">
       ${S(2, `<svg width="580" height="280" viewBox="0 0 580 280">
-        <rect x="8" y="8" width="564" height="264" fill="#fafbfe" stroke="#cbd5e1" rx="8"/>
-        ${[70, 145, 220].map((y, i) => `<circle cx="140" cy="${y}" r="18" fill="#1f5fa8"/><circle cx="440" cy="${y}" r="18" fill="#2e6b4f"/><line x1="158" y1="${y}" x2="422" y2="${[145, 70, 220][i]}" stroke="#1b2a49" stroke-width="5"/>`).join('')}
-        <text x="140" y="38" text-anchor="middle" font-size="22" font-weight="700" fill="#1f5fa8">Prédits</text>
+        <rect x="8" y="8" width="564" height="264" fill="#fafaf9" stroke="#cfcfcc" rx="8"/>
+        ${[70, 145, 220].map((y, i) => `<circle cx="140" cy="${y}" r="18" fill="#1d4e89"/><circle cx="440" cy="${y}" r="18" fill="#2e6b4f"/><line x1="158" y1="${y}" x2="422" y2="${[145, 70, 220][i]}" stroke="#161616" stroke-width="5"/>`).join('')}
+        <text x="140" y="38" text-anchor="middle" font-size="22" font-weight="700" fill="#1d4e89">Prédits</text>
         <text x="440" y="38" text-anchor="middle" font-size="22" font-weight="700" fill="#2e6b4f">Annotés</text>
       </svg>`)}
       ${S(3, `<p class="sm">${K(T`\tau = 0{,}0075\sqrt{W^2+H^2}`)} · 10 000 tirages</p><p class="sm r">Métrique locale, pas l’évaluateur officiel CSA++</p>`)}
@@ -71,7 +81,7 @@ SL.push(
       </table>
       <div>
         ${S(1, `<p style="margin-bottom:14px">${K(`\\Delta F = ${fr(r.d[0])}`)} · ${K(`\\mathrm{IC}_{95\\%}\\ [${fr(r.d[1])}\\,;\\,${fr(r.d[2])}]`)}</p>` +
-          INT([{ l: 'ΔF', lo: r.d[1], hi: r.d[2], m: r.d[0], c: '#d9730d' }], { W: 880, L: 180, min: -.003, max: .0006, ref: 0, d: 4, ticks: [-.003, 0, .0005] }))}
+          INT([{ l: 'ΔF', lo: r.d[1], hi: r.d[2], m: r.d[0], c: '#c2410c' }], { W: 880, L: 180, min: -.003, max: .0006, ref: 0, d: 4, ticks: [-.003, 0, .0005], an: ST === 1 }))}
         ${S(2, '<p class="sm" style="margin-top:12px">L’intervalle touche 0.</p>')}
       </div>
     </div>`;
@@ -88,7 +98,7 @@ SL.push(
       <p>Ce n’est pas une preuve d’équivalence : <s>équivalents</s></p>
       ${S(1, '<p class="sm">Marge non gelée · classifieur linéaire</p>')}
     </div>
-    <div style="text-align:center">${S(2, '<div class="stamp mid">Non détectée</div>')}</div>
+    <div>${S(2, VERDICT('Aucune différence', 'mid', 'détectée entre tropical et Sobel sur BSDS500'))}</div>
   </div>`
 }
 );
