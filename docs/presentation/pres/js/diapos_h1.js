@@ -86,7 +86,7 @@ SL.push(
     </div>
     ${S(1, `<div class="box b" style="min-height:420px;display:flex;flex-direction:column;justify-content:space-between">
       <div class="lbl">(b) Sur du bruit pur</div>
-      ${BARS([2.97, 0.543], { W: 440, H: 170, max: 3.3, c: ['#c2410c', '#1d4e89'], l: ['TG₀ / σ', 'Gₛ / σ'], fmt: x => fr(x, 2), an: ST === 1 })}
+      ${BARS([2.97, 0.543], { W: 440, H: 170, max: 3.3, c: ['#c2410c', '#1d4e89'], l: ['TG₀ / σ', 'Gₛ / σ'], fmt: x => fr(x, 2), an: ST === 1, dg: 2 })}
       <p class="sm">Contraste / bruit : ${K('0{,}34')} contre ${K('0{,}92\\,h/\\sigma')}<br><b class="r">Sans lissage, le tropical devrait perdre.</b></p>
     </div>`)}
     ${S(2, `<div class="box" style="min-height:420px;display:flex;flex-direction:column;justify-content:space-between">
@@ -103,13 +103,13 @@ SL.push(
   p: H1, t: 'Résultats sur les 100 images de test', g: 'Mesuré', n: 3,
   note: 'Score F moyen. Le pondéré gagne aux deux tolérances. Le bootstrap (2000 rééchantillonnages) donne des intervalles qui excluent 0. Seule exception : le plat à τ = 2 sous fort bruit, −0,002, ce que prévoyait (b).',
   h: () => {
-    const c = ['#1d4e89', '#e8a27c', '#c2410c'], l = ['Sobel', 'Plat 3×3', 'Pondéré 7×7'], o = an => ({ W: 760, H: 200, min: .9, max: 1, c, l, fmt: x => fr(x, 3), an });
+    const c = ['#1d4e89', '#e8a27c', '#c2410c'], l = ['Sobel', 'Plat 3×3', 'Pondéré 7×7'], o = an => ({ W: 760, H: 200, min: .9, max: 1, c, l, fmt: x => fr(x, 3), an, dg: 3 });
     return `<div class="cols2">
       <div><div class="lbl">Score F · tolérance ${K('\\tau = 4{,}3')} px</div>${BARS(RES.h1.f43, o(ST === 0))}</div>
       ${S(1, `<div><div class="lbl">Score F · tolérance ${K('\\tau = 2')} px</div>` + BARS(RES.h1.f2, o(ST === 1)) + '</div>')}
     </div>
     ${S(2, '<div><div class="lbl" style="margin-bottom:6px">Gain sur Sobel, ΔF, intervalle de confiance 95 % (bootstrap, 2000 tirages)</div>' + INT(RES.h1.df, { W: 1500, L: 360, min: 0, max: .05, ref: 0, d: 3, ticks: [0, .01, .02, .03, .04, .05], an: ST === 2 }) + '</div>')}
-    ${S(3, `<p class="sm" style="text-align:center">Tous les intervalles sont à droite de 0. Exception : plat, ${K('\\tau = 2')}, bruit ${K('\\ge 14')} → ${K('\\Delta F = -0{,}002\\ [-0{,}016\\,;\\,+0{,}012]')}</p>`)}`;
+    ${S(3, `<p class="sm" style="text-align:center">${MK('Tous les intervalles sont à droite de 0.', 'g')} Exception : plat, ${K('\\tau = 2')}, bruit ${K('\\ge 14')} → ${K('\\Delta F = -0{,}002\\ [-0{,}016\\,;\\,+0{,}012]')}</p>`)}`;
   }
 },
 
@@ -138,7 +138,7 @@ SL.push(
       ${S(1, `<div class="box b"><p class="b">Sobel lit ${K('3')} px : pente ${K(`= (70-30)/2 = ${sl}`)}</p></div>`)}
       ${S(2, `<div class="box o"><p class="o">Le tropical lit ${K('7')} px : ${K(`\\max - \\min = 90 - 10 = ${rg}`)}</p></div>`)}
     </div>
-    ${S(3, `<p style="text-align:center">Les contours faibles dépassent le seuil → rappel ${K('0{,}887 \\to 0{,}931')} <span class="sm">(${K('\\tau = 2')}, pondéré). Le rôle des poids est plausible, mais non isolé.</span></p>`)}`;
+    ${S(3, `<p style="text-align:center">Les contours faibles dépassent le seuil → ${MK(`rappel ${K('0{,}887 \\to 0{,}931')}`)} <span class="sm">(${K('\\tau = 2')}, pondéré). Le rôle des poids est plausible, mais non isolé.</span></p>`)}`;
   }
 },
 
@@ -154,7 +154,7 @@ SL.push(
       </table>
     </div>
     <div style="display:flex;flex-direction:column;gap:36px;padding-top:20px">
-      ${S(1, `<div><div class="lbl">Ce qu’on retient</div><p style="margin-top:8px">Le tropical <b class="o">pondéré</b> bat Sobel de ${K('\\Delta F \\approx +0{,}03')}, aux deux tolérances. Le gain vient du <b>rappel</b> et des <b>poids</b>.</p></div>`)}
+      ${S(1, `<div><div class="lbl">Ce qu’on retient</div><p style="margin-top:8px">Le tropical <b class="o">pondéré</b> bat Sobel de ${MK(K('\\Delta F \\approx +0{,}03'))}, aux deux tolérances. Le gain vient du <b>rappel</b> et des <b>poids</b>.</p></div>`)}
       ${S(2, VERDICT('H1 soutenue', 'ok', 'sur images synthétiques seulement : sur photos réelles (BSDS500), l’article de référence trouve un résultat mitigé'))}
     </div>
   </div>`
