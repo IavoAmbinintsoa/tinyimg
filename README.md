@@ -35,13 +35,13 @@ Les deux exécutables ont des noms différents pour pouvoir comparer les temps.
 Détection de contours avec Sobel (méthode par défaut) :
 
 ```bash
-./tinyimg_O2 data/input.ppm data/output_sobel.ppm
+./tinyimg_O2 data/input_1.ppm data/output_sobel.ppm
 ```
 
 Détection de contours avec l'opérateur tropical :
 
 ```bash
-./tinyimg_O2 data/input.ppm data/output_tropical.ppm tropical
+./tinyimg_O2 data/input_1.ppm data/output_tropical.ppm tropical
 ```
 
 ## Hypothese H1 (precision)
@@ -56,12 +56,27 @@ g++ -std=c++17 -O2 h1.cpp -o h1
 
 Rapport : [docs/H1_rapport.md](docs/H1_rapport.md)
 
-Mesure du coût de l'opérateur de gradient (hypothèse H2), avec 40 exécutions :
+Benchmark H2 : générique contre générique, séparables contre séparables, puis tropical pondéré 7×7 direct contre séparable. Chaque comparaison s'exécute sur trois tailles et affiche médiane ± MAD. Compiler avec les options à comparer :
 
 ```bash
-./tinyimg_O2 data/input.ppm bench 40
+g++ -O2 -std=c++17 main.cpp -o tinyimg_O2
+g++ -O3 -std=c++17 main.cpp -o tinyimg_O3
+g++ -O3 -march=native -std=c++17 main.cpp -o tinyimg_native
 ```
 
-Le mode `bench` affiche la médiane (en ms et en ns/pixel) de `Sobel::magnitude`,
-de `Tropical::gradientSameSkeleton` (3×3) et du `Tropical::gradient` du dépôt (7×7).
-Seul l'opérateur est mesuré : le lissage, l'amincissement et le seuillage ne le sont pas.
+Lancer 20 mesures par opérateur sur chaque image à sa taille native (remplacer le binaire pour changer les options) :
+
+```bash
+./tinyimg_O2 data/input_1.ppm bench-native 20
+./tinyimg_O2 data/input2.ppm bench-native 20
+./tinyimg_O2 data/input3.ppm bench-native 20
+```
+
+Le nombre final est le nombre de mesures par opérateur. Le lissage et le redimensionnement sont exclus du chronométrage.
+
+Tester l'équivalence des variantes sur les trois images :
+
+```bash
+g++ -O2 -std=c++17 tests/separable_test.cpp -o test_separable
+./test_separable data/input_1.ppm data/input2.ppm data/input3.ppm
+```
