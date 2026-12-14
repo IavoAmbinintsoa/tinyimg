@@ -1,4 +1,9 @@
 const SL = [];
+// Une couleur par partie (structure) ; bleu = Sobel et orange = tropical restent réservés aux données
+const PC = { 'Cadre commun': '#1f4e5f', 'H1 · Précision': '#c2410c', 'H2 · Coût de calcul': '#a16207', 'H3 · Apprentissage': '#2f6f4f', 'Bilan': '#7a1f2b', 'Annexe': '#55554f' };
+const PT = { 'Cadre commun': '#e6eef0', 'H1 · Précision': '#fbeae1', 'H2 · Coût de calcul': '#f6eedb', 'H3 · Apprentissage': '#e5f0e9', 'Bilan': '#f4e4e6', 'Annexe': '#efefec' };
+// Surligneur : un aplat qui se trace derrière les mots importants
+const MK = (t, c = '') => `<span class="mk ${c}">${t}</span>`;
 let ST = 0;
 
 const fr = (x, d = 4) => (+x.toFixed(d)).toString().replace('.', ',').replace('-', '−');
@@ -98,7 +103,7 @@ const BARS = (v, o = {}) => {
       const lb = `<text x="${i * bw + bw / 2}" y="${H + 36}" text-anchor="middle" font-size="22" font-family="LMS,Helvetica Neue,Arial,sans-serif" fill="#55554f">${(o.l || [])[i] ?? ''}</text>`;
       if (x == null) return lb;
       const h = Math.max(0, (x - mn) / (mx - mn) * H), dl = `style="animation-delay:${(o.d0 || 0) + i * 0.09}s"`;
-      return `<rect class="bv" ${dl} x="${i * bw + 12}" y="${H - h}" width="${bw - 24}" height="${h}" fill="${(o.c || [])[i] || '#9b9b96'}" ${o.hl === i ? 'stroke="#161616" stroke-width="5"' : ''}/><text class="bl" style="animation-delay:${(o.d0 || 0) + .5 + i * 0.09}s" x="${i * bw + bw / 2}" y="${H - h - 10}" text-anchor="middle" font-size="24" font-weight="600" font-family="LMS,Helvetica Neue,Arial,sans-serif" fill="#161616">${o.fmt ? o.fmt(x) : x}</text>` + lb;
+      return `<rect class="bv" ${dl} x="${i * bw + 12}" y="${H - h}" width="${bw - 24}" height="${h}" fill="${(o.c || [])[i] || '#9b9b96'}" ${o.hl === i ? 'stroke="#161616" stroke-width="5"' : ''}/><text class="bl" style="animation-delay:${(o.d0 || 0) + .5 + i * 0.09}s" x="${i * bw + bw / 2}" y="${H - h - 10}" text-anchor="middle" font-size="24" font-weight="600" font-family="LMS,Helvetica Neue,Arial,sans-serif" fill="#161616" ${o.an && !o.nocnt ? `data-to="${x}" data-dg="${o.dg ?? (Number.isInteger(x) ? 0 : 2)}"` : ''}>${o.fmt ? o.fmt(x) : x}</text>` + lb;
     }).join('') +
     `<line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="#161616" stroke-width="2"/></g></svg>`;
 };
@@ -226,7 +231,8 @@ const HYP = [
   ['2', 'Coût de calcul', 'Le tropical, sans multiplication, est-il <i>moins coûteux</i> que Sobel ?', 'Iavonirina A. Ramandiamanana', 'Non confirmée', 'no'],
   ['3', 'Apprentissage', 'Dans une chaîne <i>apprise</i>, le tropical fait-il mieux que Sobel ?', 'Mbolamamy S. Randriamihoatra', 'Aucune différence détectée', 'mid']
 ];
-const CARDS = v => `<div class="cards">${HYP.map((c, i) => S(i + 1, `<div class="card"><div class="hn">H<sub style="font-size:.5em">${c[0]}</sub></div><div class="ht">${c[1]}</div><div class="hq">${c[2]}</div><div class="hw">${c[3]}</div>${v ? `<div class="v ${c[5]}">${c[4]}</div>` : ''}</div>`)).join('')}</div>`;
+const HC = ['#c2410c', '#a16207', '#2f6f4f'];
+const CARDS = v => `<div class="cards">${HYP.map((c, i) => S(i + 1, `<div class="card" style="--ac:${HC[i]}"><div class="hn">H<sub style="font-size:.5em">${c[0]}</sub></div><div class="ht">${c[1]}</div><div class="hq">${c[2]}</div><div class="hw">${c[3]}</div>${v ? `<div class="v ${c[5]}">${c[4]}</div>` : ''}</div>`)).join('')}</div>`;
 
 // Verdict typographique : un mot, un trait qui se trace
 const VERDICT = (w, cls, sub = '') => `<div class="verdict ${cls}"><span class="vl">Verdict</span><span class="vw"><span>${w}</span></span><span class="vu"></span>${sub ? `<span class="vs">${sub}</span>` : ''}</div>`;
@@ -242,10 +248,10 @@ const PLAN = [
   ['H3 · Apprentissage', 'Le tropical aide-t-il un détecteur appris ?', 'Mbolamamy'],
   ['Bilan', 'Trois réponses, croisement et perspectives', 'Ensemble']
 ];
-const AGENDA = (on = -1, k = 5) => `<div class="agenda ${on >= 0 ? 'focus' : ''}">${PLAN.slice(0, k).map((a, i) => `<div class="ag ${i === on ? 'on' : ''}"><span class="an">${i + 1}</span><div><div class="at">${a[0]}</div><div class="as">${a[1]}</div></div><span class="aw">${a[2]}</span></div>`).join('')}</div>`;
+const AGENDA = (on = -1, k = 5) => `<div class="agenda ${on >= 0 ? 'focus' : ''}">${PLAN.slice(0, k).map((a, i) => `<div class="ag ${i === on ? 'on' : ''}" style="--ac:${Object.values(PC)[i]}"><span class="an">${i + 1}</span><div><div class="at">${a[0]}</div><div class="as">${a[1]}</div></div><span class="aw">${a[2]}</span></div>`).join('')}</div>`;
 
 // Diapo de transition : numéro, titre, question, critère, orateur + champ de pixels animé
-const TRANS = (s, nw) => `<div class="sl tr${nw}">
+const TRANS = (s, nw, pc = '', fx = '') => `<div class="sl tr${nw}" style="${pc}">${fx}
   <div>
     <div class="tk">${s.k}</div>
     <span class="tn"><span>${s.num}</span></span>
@@ -313,11 +319,11 @@ function liveField(c) {
   loop(t => {
     const I = sceneImg(N, t), G = tropGrad(I, N), wx = 1 + Math.floor((t * 9) % (N - 2)), wy = 1 + Math.floor((t * 9 / (N - 2)) % (N - 2));
     for (let k = 0; k < N * N; k++) {
-      const e = Math.min(1, G[k] / 120), v = 24 + I[k] * .16;
-      im.data.set([v + e * (194 - v), v + e * (65 - v), v + e * (12 - v), 255], k * 4);
+      const e = Math.min(1, G[k] / 120), v = 20 + I[k] * .14;
+      im.data.set([v + e * (250 - v), v + e * (240 - v), v + e * (226 - v), 255], k * 4);
     }
     g.putImageData(im, 0, 0);
-    g.strokeStyle = '#f2f2ef'; g.lineWidth = .35; g.strokeRect(wx - 1, wy - 1, 3, 3);
+    g.strokeStyle = '#f6d7c3'; g.lineWidth = .4; g.strokeRect(wx - 1, wy - 1, 3, 3);
   });
 }
 
@@ -330,6 +336,7 @@ function exPanel(c) {
 }
 
 function synth(c, st) {
+  if (st >= 4 && !c.dataset.live) { c.dataset.live = 1; let f = 0; loop(t => { const k = Math.floor(t * 12); if (k !== f) { f = k; synth(c, 3); grain(c, k); } }); return; }
   const g = c.getContext('2d');
   c.width = c.height = 128;
   g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, 128, 128);
@@ -346,8 +353,14 @@ function synth(c, st) {
   }
   if (st >= 3) { g.filter = 'blur(0.8px)'; g.drawImage(c, 0, 0); g.filter = 'none'; }
   if (st >= 4) {
+    grain(c, 7);
+  }
+}
+function grain(c, seed) {
+  const g = c.getContext('2d');
+  {
     const d = g.getImageData(0, 0, 128, 128);
-    let s = 7; const r = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+    let s = seed * 2654435761 >>> 0 || 7; const r = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
     for (let i = 0; i < d.data.length; i += 4) {
       const n = (r() + r() + r() - 1.5) * 28;
       for (let k = 0; k < 3; k++) d.data[i + k] += n;

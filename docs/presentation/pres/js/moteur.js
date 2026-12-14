@@ -22,9 +22,13 @@ function view(i, st) {
   ST = st;
   const s = SL[i];
   const nw = i !== LAST ? ' new' : '';
-  if (s.tr) return TRANS(s, nw);
+  const pc = `--pc:${PC[s.p] || '#55554f'};--pt:${PT[s.p] || '#efefec'}`;
+  // Rideau de couleur quand on change de partie ; sinon un trait qui balaie le haut
+  const prev = LAST >= 0 ? SL[LAST] : null, big = nw && (!prev || prev.p !== s.p || s.tr);
+  const fx = nw && !STATIC ? (big ? '<div class="curtain"></div>' : '<div class="sweep"></div>') : '';
+  if (s.tr) return TRANS(s, nw, pc, fx);
   const hd = s.ti ? '' : `<div class="hd"><span>${s.p}</span><span class="who">${s.a ? 'Annexe' : ORA[s.p]}</span></div><h1><span>${s.t}</span>${s.g ? TAG(s.g) : ''}</h1><div class="rule"></div>`;
-  return `<div class="sl${nw}">${hd}<div class="body">${s.h()}</div></div>`;
+  return `<div class="sl${nw}${s.ti ? ' ti' : ''}" style="${pc}">${hd}<div class="body">${s.h()}</div>${fx}</div>`;
 }
 
 function foot() {
@@ -39,7 +43,7 @@ function foot() {
       const len = SL.filter(x => !x.a && x.p === p).length;
       const f = Math.max(0, Math.min(1, (pos - a) / len));
       a += len;
-      return `<i style="flex:${len}"><b style="width:${f * 100}%"></b></i>`;
+      return `<i style="flex:${len}"><b style="width:${f * 100}%;background:${PC[p]}"></b></i>`;
     }).join('')}</div>
     ${dots}
     <button class="fbtn" id="b-pv" title="Précédent (←)">‹</button>

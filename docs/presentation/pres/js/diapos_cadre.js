@@ -9,12 +9,12 @@ SL.push(
   h: () => `<div class="tt">
     <div>
       <div class="lbl">Licence 3 MI · Projet d’analyse numérique · 14 décembre 2026</div>
-      <div class="big"><span class="ln2"><span>Détection de contours</span></span><span class="ln2"><span>par l’algèbre tropicale</span></span></div>
+      <div class="big"><span class="ln2"><span>Détection de contours</span></span><span class="ln2"><span>par l’algèbre <span class="tro">tropicale</span></span></span></div>
       <p class="lead" style="color:#5a5a55;max-width:900px;animation:rise .8s .4s var(--ease) both">Peut-on remplacer le filtre de Sobel par un gradient <i>max-plus</i> ?</p>
       <p class="au" style="margin-top:46px;animation:fadein .8s .7s both"><b>Ronhy F. Rakotondrafara</b> · ${K('H_1')} précision<br><b>Iavonirina A. Ramandiamanana</b> · ${K('H_2')} coût de calcul<br><b>Mbolamamy S. Randriamihoatra</b> · ${K('H_3')} apprentissage</p>
     </div>
-    <div style="animation:fadein 1s .3s both">
-      <canvas class="scan" style="width:100%;aspect-ratio:1;border:1px solid #d4d4d0"></canvas>
+    <div class="tp">
+      <canvas class="scan" style="width:100%;aspect-ratio:1"></canvas>
       <p class="xs" style="margin-top:12px;font-family:var(--sans)">Image synthétique → contours par ${K('\\max - \\min')} sur ${K('3\\times 3')}, calculés en direct</p>
     </div>
   </div>`
@@ -28,7 +28,7 @@ SL.push(
     <div style="display:flex;flex-direction:column;gap:30px">
       <p class="lead">Un contour sépare deux régions : c’est l’information la plus <i>compacte</i> d’une image.</p>
       <p class="sm">Première étape de la segmentation, de la reconnaissance d’objets, de l’imagerie médicale, de la vision des robots.</p>
-      ${S(1, '<div class="box b"><p><b class="b">La référence : le filtre de Sobel</b> (Sobel et Feldman, 1968). Simple, rapide, présent dans toutes les bibliothèques. <b>C’est contre lui que nous comparons tout.</b></p></div>')}
+      ${S(1, `<div class="box b"><p><b class="b">La référence : le filtre de Sobel</b> (Sobel et Feldman, 1968). Simple, rapide, présent dans toutes les bibliothèques. ${MK('<b>C’est contre lui que nous comparons tout.</b>', 'b')}</p></div>`)}
     </div>
     <div style="display:flex;flex-direction:column;gap:26px">
       ${S(1, `<div><div class="lbl b">Sobel · somme de produits</div><div class="eq b" style="text-align:left">${K(T`g(x)=\sum_{y} K(y)\times I(x-y)`)}</div></div>`)}
@@ -43,7 +43,7 @@ SL.push(
 {
   p: C, t: 'Une question, trois hypothèses', n: 3,
   note: 'Une seule question : remplacer Sobel par le gradient tropical, est-ce mieux ? Trois angles, chacun comparé à Sobel : précision (H1), coût (H2), apprentissage (H3). Tout est codé par nous en C++.',
-  h: () => `<p class="lead">Remplacer ${K(T`(\Sigma, \times)`)} par ${K(T`(\max, +)`)} donne-t-il un meilleur détecteur <b>que Sobel</b> ?</p>
+  h: () => `<p class="lead">Remplacer ${K(T`(\Sigma, \times)`)} par ${K(T`(\max, +)`)} donne-t-il un meilleur détecteur ${MK('<b>que Sobel</b>', 'b')} ?</p>
   ${CARDS(false)}
   <p class="sm">Chaque hypothèse est testée <b style="color:#161616">face à Sobel</b>, avec des algorithmes écrits par nous en C++.</p>`
 },
