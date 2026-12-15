@@ -306,3 +306,11 @@ html.static *{animation:none!important;transition:none!important}
 .card .hn{color:var(--ac)}
 .card{border-top:6px solid var(--ac);margin-top:-2px}
 .sl.new .card,.card.in{animation:rise .7s var(--ease) both}
+/* Table des poids u(t) (diapo pondération) */
+.wt{border-collapse:collapse;font:500 24px var(--sans);font-variant-numeric:tabular-nums;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink)}
+.wt th{font:600 17px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);text-align:left;padding:6px 18px 6px 0;white-space:nowrap}
+.wt td{min-width:70px;text-align:center;padding:6px 10px;border-left:1px solid var(--hair)}
+.wt tr+tr td,.wt tr+tr th{border-top:1px solid var(--hair)}
+.wt td.o{color:var(--tro);font-weight:600}
+.wt.wrow{border:none;border-collapse:collapse}.wt.wrow td{min-width:0;width:108px;padding:4px 0;border:2px solid transparent;font-size:24px}
+.wt th .katex{text-transform:none}

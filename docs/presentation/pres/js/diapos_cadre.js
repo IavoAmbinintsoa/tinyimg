@@ -132,11 +132,20 @@ SL.push(
     const dc = [], ec = [], l = [];
     for (let y = -3; y <= 3; y++) { dc.push(SIG[3 - y] + UW[Math.abs(y)]); ec.push(SIG[3 + y] - UW[Math.abs(y)]); l.push(y); }
     const mx = Math.max(...dc), mn = Math.min(...ec), col = (a, v) => a.map(x => x === v ? '#c2410c' : '#cfcfcc');
-    return `<div style="display:flex;justify-content:space-between;align-items:center">
-      <span>${K(T`b(y_1,y_2)=u(|y_1|)+u(|y_2|),\ u(0)=0,\ u\le 0`)}</span>
-      <span class="sm">${K('3\\times 3')} plat : ${K('u(t)=-\\infty')} dès ${K('t=2')}</span>
+    const wt = `<table class="wt"><tr><th>distance ${K('t = |y|')}</th>${UW.map((_, t) => `<td>${t}</td>`).join('')}</tr><tr><th>poids ${K('u(t)')}</th>${UW.map(u => `<td class="o">${fr(u, 1)}</td>`).join('')}</tr></table>`;
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:40px">
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <span>${K(T`b(y_1,y_2)=u(|y_1|)+u(|y_2|),\ u(0)=0,\ u\le 0`)}</span>
+        <span class="sm">${K('3\\times 3')} plat : ${K('u(1)=0')}, ${K('u(t)=-\\infty')} dès ${K('t=2')}</span>
+      </div>
+      ${wt}
     </div>
-    <div style="display:flex;justify-content:center">${GRID([SIG], (i, j) => j === 3 ? 'c' : '', 'mg')}</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:6px">
+      ${GRID([SIG], (i, j) => j === 3 ? 'c' : '', 'mg')}
+      <table class="wt wrow"><tr>${[-3, -2, -1, 0, 1, 2, 3].map(y => `<td class="o">${fr(UW[Math.abs(y)], 1)}</td>`).join('')}</tr></table>
+      <p class="xs" style="margin-top:-2px">poids ${K('u(|y|)')} appliqué à chaque position ${K('y = -3 \\ldots 3')}</p>
+      <p class="xs">Réglés sur les 40 images (H1) : ${K('\\tau = 4{,}3')} → ${K('u = (0\\,;\\,-4\\,;\\,-1{,}5\\,;\\,-13{,}5)')} · ${K('\\tau = 2')} → ${K('u = (0\\,;\\,-5{,}5\\,;\\,-4\\,;\\,-15)')}</p>
+    </div>
     <div class="cols2">
       ${S(1, BARS(dc, { W: 760, H: 185, max: 100, c: col(dc, mx), l, an: ST === 1 }))}
       ${S(2, BARS(ec, { W: 760, H: 185, max: 100, c: col(ec, mn), l, an: ST === 2 }))}
